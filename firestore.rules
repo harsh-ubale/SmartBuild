@@ -1,0 +1,1848 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- GLOBAL PRIMITIVE HELPERS ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        ('email' in request.auth.token && request.auth.token.email == 'ubaleharsh21@gmail.com' && request.auth.token.email_verified == true) ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isUserRoleAndApproved(u, roleName) {
+      return u.accessStatus == 'APPROVED' && u.role == roleName;
+    }
+
+    function isApprovedUser() {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.accessStatus == 'APPROVED';
+    }
+
+    function isApprovedRole(roleName) {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        isUserRoleAndApproved(get(/databases/$(database)/documents/users/$(request.auth.uid)).data, roleName);
+    }
+
+    function isBoundedStringList(listVal, maxLen) {
+      return listVal is list && listVal.size() <= maxLen && (listVal.size() == 0 || listVal[0] is string);
+    }
+
+    function isValidServerTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    // --- VALIDATION BLUEPRINTS ---
+
+    function isValidGstinFormat(val) {
+      return val is string &&
+        val.size() == 15 &&
+        val.matches('^(0[1-9]|[12][0-9]|3[0-8]|96|97|99).*$') &&
+        (
+          val.matches('^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$') ||
+          val.matches('^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][0-9A-Z][ZCDS][0-9A-Z]$') ||
+          val.matches('^[0-9]{2}[A-Z]{4}[0-9]{5}[A-Z][0-9A-Z][ZDS][0-9A-Z]$') ||
+          val.matches('^[0-9]{4}[A-Z]{3}[0-9]{5}[UNOFR][ZNC][0-9A-Z]$')
+        );
+    }
+
+    function isValidUserAccount(data) {
+      return data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 &&
+        data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 80 &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 120 &&
+        data.role in ['CUSTOMER', 'DESIGNER', 'CONTRACTOR', 'SUPPLIER', 'ADMIN'] &&
+        data.accessStatus in ['PENDING', 'APPROVED', 'ACTION_REQUIRED', 'REJECTED', 'SUSPENDED'] &&
+        (!('phone' in data) || (data.phone is string && data.phone.size() <= 25)) &&
+        (!('address' in data) || (data.address is string && data.address.size() <= 200)) &&
+        (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 500)) &&
+        (!('businessName' in data) || (data.businessName is string && data.businessName.size() <= 100)) &&
+        (!('gstin' in data) || (data.gstin is string && data.gstin.size() <= 15 && (data.gstin == '' || isValidGstinFormat(data.gstin)))) &&
+        (!('businessEmail' in data) || (data.businessEmail is string && data.businessEmail.size() <= 120)) &&
+        (!('businessAddress' in data) || (data.businessAddress is string && data.businessAddress.size() <= 250)) &&
+        (!('mobileVerified' in data) || data.mobileVerified is bool) &&
+        (!('specialization' in data) || (data.specialization is string && data.specialization.size() <= 100)) &&
+        (!('location' in data) || (data.location is string && data.location.size() <= 100)) &&
+        (!('experienceYears' in data) || (data.experienceYears is int && data.experienceYears >= 0 && data.experienceYears <= 80)) &&
+        (!('startingPrice' in data) || (data.startingPrice is number && data.startingPrice >= 0)) &&
+        (!('bio' in data) || (data.bio is string && data.bio.size() <= 500)) &&
+        (!('adminNote' in data) || (data.adminNote is string && data.adminNote.size() <= 300)) &&
+        (!('rejectionReason' in data) || (data.rejectionReason is string && data.rejectionReason.size() <= 400));
+    }
+
+    function isValidGstinEntry(data) {
+      return isValidGstinFormat(data.gstin) &&
+        data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128 &&
+        data.businessName is string && data.businessName.size() >= 2 && data.businessName.size() <= 100;
+    }
+
+    function isValidBusinessDocument(data) {
+      return data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128 &&
+        data.docType in ['GST_CERTIFICATE', 'BUSINESS_LICENSE', 'OWNER_ID_PROOF', 'ROLE_SPECIFIC_DOC'] &&
+        data.label is string && data.label.size() >= 2 && data.label.size() <= 120 &&
+        data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 120 &&
+        data.mimeType in ['application/pdf', 'image/jpeg', 'image/png'] &&
+        data.fileSizeBytes is int && data.fileSizeBytes > 0 && data.fileSizeBytes <= 524288 &&
+        data.contentBase64 is string && data.contentBase64.size() >= 4 && data.contentBase64.size() <= 700000 &&
+        data.verificationStatus in ['SUBMITTED', 'VERIFIED', 'CORRECTION_NEEDED'] &&
+        (!('adminRemarks' in data) || (data.adminRemarks is string && data.adminRemarks.size() <= 300));
+    }
+
+    function isValidProviderListing(data) {
+      return data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128 &&
+        data.providerType in ['DESIGNER', 'CONTRACTOR', 'SUPPLIER'] &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 100 &&
+        data.location is string && data.location.size() >= 2 && data.location.size() <= 100 &&
+        data.verified is bool &&
+        (!('specialization' in data) || (data.specialization is string && data.specialization.size() <= 120)) &&
+        (!('services' in data) || isBoundedStringList(data.services, 12)) &&
+        (!('experienceYears' in data) || (data.experienceYears is int && data.experienceYears >= 0 && data.experienceYears <= 80)) &&
+        (!('startingPrice' in data) || (data.startingPrice is number && data.startingPrice >= 0)) &&
+        (!('rating' in data) || (data.rating is number && data.rating >= 0 && data.rating <= 5)) &&
+        (!('reviewCount' in data) || (data.reviewCount is int && data.reviewCount >= 0)) &&
+        (!('completedProjects' in data) || (data.completedProjects is int && data.completedProjects >= 0)) &&
+        (!('ongoingProjects' in data) || (data.ongoingProjects is int && data.ongoingProjects >= 0)) &&
+        (!('bio' in data) || (data.bio is string && data.bio.size() <= 600)) &&
+        (!('companyLogo' in data) || (data.companyLogo is string && data.companyLogo.size() <= 180000)) &&
+        (!('businessAddress' in data) || (data.businessAddress is string && data.businessAddress.size() <= 250)) &&
+        (!('contactPhone' in data) || (data.contactPhone is string && data.contactPhone.size() <= 25)) &&
+        (!('contactEmail' in data) || (data.contactEmail is string && data.contactEmail.size() <= 120)) &&
+        (!('showContactPublicly' in data) || data.showContactPublicly is bool) &&
+        (!('portfolioImages' in data) || isBoundedStringList(data.portfolioImages, 8)) &&
+        (!('deliveryCharge' in data) || (data.deliveryCharge is number && data.deliveryCharge >= 0 && data.deliveryCharge <= 50000)) &&
+        (!('freeDeliveryAbove' in data) || (data.freeDeliveryAbove is number && data.freeDeliveryAbove >= 0)) &&
+        (!('dispatchAddress' in data) || (data.dispatchAddress is string && data.dispatchAddress.size() <= 250));
+    }
+
+    function isValidMaterialItem(data) {
+      return data.supplierUid is string && data.supplierUid.size() >= 1 && data.supplierUid.size() <= 128 &&
+        data.supplierName is string && data.supplierName.size() >= 1 && data.supplierName.size() <= 100 &&
+        (!('supplierLocation' in data) || (data.supplierLocation is string && data.supplierLocation.size() <= 100)) &&
+        data.category in ['CEMENT', 'STEEL', 'BRICKS', 'SAND', 'AGGREGATES', 'TILES', 'ELECTRICAL', 'PLUMBING', 'PAINT', 'DOORS_WINDOWS', 'OTHER'] &&
+        data.productName is string && data.productName.size() >= 2 && data.productName.size() <= 120 &&
+        data.price is number && data.price >= 0 &&
+        data.unit is string && data.unit.size() >= 1 && data.unit.size() <= 40 &&
+        (!('stockQuantity' in data) || (data.stockQuantity is int && data.stockQuantity >= 0 && data.stockQuantity <= 10000000)) &&
+        (!('minStockLevel' in data) || (data.minStockLevel is int && data.minStockLevel >= 0 && data.minStockLevel <= 10000000)) &&
+        (!('minOrderQuantity' in data) || (data.minOrderQuantity is int && data.minOrderQuantity >= 1 && data.minOrderQuantity <= 1000000)) &&
+        (!('maxOrderQuantity' in data) || (data.maxOrderQuantity is int && data.maxOrderQuantity >= 0 && data.maxOrderQuantity <= 10000000)) &&
+        (!('minOrderQuantity' in data) || !('maxOrderQuantity' in data) || data.maxOrderQuantity == 0 || data.maxOrderQuantity >= data.minOrderQuantity) &&
+        (!('bulkMinQuantity' in data) || (data.bulkMinQuantity is int && data.bulkMinQuantity >= 0 && data.bulkMinQuantity <= 1000000)) &&
+        (!('bulkDiscountPercent' in data) || (data.bulkDiscountPercent is number && data.bulkDiscountPercent >= 0 && data.bulkDiscountPercent <= 50)) &&
+        data.available is bool &&
+        (!('specifications' in data) || (data.specifications is string && data.specifications.size() <= 400)) &&
+        (!('imageUrl' in data) || (
+          data.imageUrl is string && (
+            data.imageUrl == '' ||
+            (data.imageUrl.size() <= 1000 && data.imageUrl.matches('^https://.*')) ||
+            (data.imageUrl.size() <= 140000 && data.imageUrl.matches('^data:image/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$'))
+          )
+        )) &&
+        (!('imageStoragePath' in data) || (data.imageStoragePath is string && data.imageStoragePath.size() <= 300 && (data.imageStoragePath == '' || data.imageStoragePath.matches('^materials/' + data.supplierUid + '/.*'))));
+    }
+
+    function isValidProject(data) {
+      return data.customerUid is string && data.customerUid.size() >= 1 && data.customerUid.size() <= 128 &&
+        data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 80 &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 100 &&
+        data.location is string && data.location.size() >= 2 && data.location.size() <= 120 &&
+        data.plotArea is number && data.plotArea > 0 &&
+        data.areaUnit in ['SQ_FT', 'SQ_M'] &&
+        data.propertyType in ['INDEPENDENT_HOUSE', 'VILLA', 'APARTMENT', 'DUPLEX', 'COMMERCIAL'] &&
+        data.floors is int && data.floors >= 1 && data.floors <= 100 &&
+        data.budget is number && data.budget >= 0 &&
+        data.status in [
+          'DRAFT', 'PLANNING', 'DESIGNER_SELECTION', 'DESIGN_IN_PROGRESS',
+          'DESIGN_APPROVED', 'CONTRACTOR_SELECTION', 'QUOTATION_PENDING',
+          'CONSTRUCTION_STARTED', 'IN_PROGRESS', 'COMPLETED', 'ON_HOLD', 'CANCELLED'
+        ] &&
+        data.progressPercent is int && data.progressPercent >= 0 && data.progressPercent <= 100 &&
+        isBoundedStringList(data.participantUids, 5) &&
+        data.customerUid in data.participantUids &&
+        (!('preferredStyle' in data) || (data.preferredStyle is string && data.preferredStyle.size() <= 80)) &&
+        (!('expectedStartDate' in data) || (data.expectedStartDate is string && data.expectedStartDate.size() <= 40)) &&
+        (!('additionalRequirements' in data) || (data.additionalRequirements is string && data.additionalRequirements.size() <= 800)) &&
+        (!('referenceImageUri' in data) || (data.referenceImageUri is string && data.referenceImageUri.size() <= 500)) &&
+        (!('selectedDesignerUid' in data) || (data.selectedDesignerUid is string && data.selectedDesignerUid.size() <= 128)) &&
+        (!('selectedDesignerName' in data) || (data.selectedDesignerName is string && data.selectedDesignerName.size() <= 100)) &&
+        (!('selectedContractorUid' in data) || (data.selectedContractorUid is string && data.selectedContractorUid.size() <= 128)) &&
+        (!('selectedContractorName' in data) || (data.selectedContractorName is string && data.selectedContractorName.size() <= 100));
+    }
+
+    function isValidTimelineEvent(data) {
+      return data.projectId is string && isValidId(data.projectId) &&
+        data.title is string && data.title.size() >= 2 && data.title.size() <= 120 &&
+        (!('description' in data) || (data.description is string && data.description.size() <= 500)) &&
+        data.actorUid is string && data.actorUid.size() >= 1 && data.actorUid.size() <= 128 &&
+        data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 80 &&
+        data.actorRole in ['CUSTOMER', 'DESIGNER', 'CONTRACTOR', 'SUPPLIER', 'ADMIN'] &&
+        isBoundedStringList(data.participantUids, 5);
+    }
+
+    function isValidDesignDocument(data) {
+      return data.projectId is string && isValidId(data.projectId) &&
+        data.title is string && data.title.size() >= 2 && data.title.size() <= 120 &&
+        data.versionLabel is string && data.versionLabel.size() >= 1 && data.versionLabel.size() <= 30 &&
+        (!('notes' in data) || (data.notes is string && data.notes.size() <= 600)) &&
+        (!('customerFeedback' in data) || (data.customerFeedback is string && data.customerFeedback.size() <= 600)) &&
+        data.designerUid is string && data.designerUid.size() >= 1 && data.designerUid.size() <= 128 &&
+        data.designerName is string && data.designerName.size() >= 1 && data.designerName.size() <= 100 &&
+        data.customerUid is string && data.customerUid.size() >= 1 && data.customerUid.size() <= 128 &&
+        data.status in ['SUBMITTED', 'REVISION_REQUESTED', 'APPROVED'] &&
+        isBoundedStringList(data.participantUids, 5) &&
+        data.designerUid in data.participantUids &&
+        data.customerUid in data.participantUids;
+    }
+
+    function isValidServiceRequest(data) {
+      return data.customerUid is string && data.customerUid.size() >= 1 && data.customerUid.size() <= 128 &&
+        data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 80 &&
+        data.providerUid is string && data.providerUid.size() >= 1 && data.providerUid.size() <= 128 &&
+        data.providerName is string && data.providerName.size() >= 1 && data.providerName.size() <= 100 &&
+        data.providerType in ['DESIGNER', 'CONTRACTOR', 'SUPPLIER'] &&
+        data.projectId is string && data.projectId.size() >= 1 && data.projectId.size() <= 128 &&
+        data.projectName is string && data.projectName.size() >= 1 && data.projectName.size() <= 100 &&
+        data.requirements is string && data.requirements.size() >= 2 && data.requirements.size() <= 800 &&
+        (!('materialItemsSummary' in data) || (data.materialItemsSummary is string && data.materialItemsSummary.size() <= 600)) &&
+        data.status in ['PENDING', 'QUOTED', 'ACCEPTED', 'REJECTED', 'CANCELLED'] &&
+        isBoundedStringList(data.participantUids, 4) &&
+        data.customerUid in data.participantUids &&
+        data.providerUid in data.participantUids;
+    }
+
+    function isValidQuotation(data) {
+      return data.requestId is string && data.requestId.size() >= 1 && data.requestId.size() <= 128 &&
+        data.projectId is string && data.projectId.size() >= 1 && data.projectId.size() <= 128 &&
+        data.projectName is string && data.projectName.size() >= 1 && data.projectName.size() <= 100 &&
+        data.customerUid is string && data.customerUid.size() >= 1 && data.customerUid.size() <= 128 &&
+        data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 80 &&
+        data.providerUid is string && data.providerUid.size() >= 1 && data.providerUid.size() <= 128 &&
+        data.providerName is string && data.providerName.size() >= 1 && data.providerName.size() <= 100 &&
+        data.providerType in ['DESIGNER', 'CONTRACTOR', 'SUPPLIER'] &&
+        data.quotedPrice is number && data.quotedPrice > 0 &&
+        data.description is string && data.description.size() >= 2 && data.description.size() <= 800 &&
+        data.validityDate is string && data.validityDate.size() >= 2 && data.validityDate.size() <= 40 &&
+        (!('paymentTerms' in data) || (data.paymentTerms is string && data.paymentTerms.size() <= 200)) &&
+        (!('installmentsEnabled' in data) || data.installmentsEnabled is bool) &&
+        (!('installmentCount' in data) || (data.installmentCount is int && data.installmentCount >= 1 && data.installmentCount <= 3)) &&
+        (!('installmentSchedule' in data) || (data.installmentSchedule is list && data.installmentSchedule.size() <= 3)) &&
+        (!('paidAmount' in data) || (data.paidAmount is number && data.paidAmount >= 0 && data.paidAmount <= data.quotedPrice + 0.05)) &&
+        (!('paidInstallmentsCount' in data) || (data.paidInstallmentsCount is int && data.paidInstallmentsCount >= 0 && data.paidInstallmentsCount <= 3)) &&
+        (!('paymentMode' in data) || data.paymentMode in ['RAZORPAY', 'MOCK']) &&
+        (!('paymentStatus' in data) || data.paymentStatus in ['SUCCESS', 'SIMULATED_SUCCESS', 'PENDING', 'FAILED', 'EXPIRED', 'CANCELLED']) &&
+        (!('mockTransactionId' in data) || (data.mockTransactionId is string && data.mockTransactionId.size() <= 128)) &&
+        data.status in ['PENDING', 'ACCEPTED', 'REJECTED', 'PAID'] &&
+        isBoundedStringList(data.participantUids, 4) &&
+        data.customerUid in data.participantUids &&
+        data.providerUid in data.participantUids;
+    }
+
+    function isValidPaymentRecord(data) {
+      return data.customerUid is string && data.customerUid.size() >= 1 && data.customerUid.size() <= 128 &&
+        data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 80 &&
+        data.providerUid is string && data.providerUid.size() >= 1 && data.providerUid.size() <= 128 &&
+        data.providerName is string && data.providerName.size() >= 1 && data.providerName.size() <= 100 &&
+        data.projectId is string && data.projectId.size() >= 1 && data.projectId.size() <= 128 &&
+        data.quotationId is string && data.quotationId.size() >= 1 && data.quotationId.size() <= 128 &&
+        data.description is string && data.description.size() >= 2 && data.description.size() <= 300 &&
+        data.amount is number && data.amount > 0 &&
+        data.paymentMethod is string && data.paymentMethod.size() >= 2 && data.paymentMethod.size() <= 40 &&
+        data.orderId is string && data.orderId.size() >= 3 && data.orderId.size() <= 80 &&
+        data.transactionRef is string && data.transactionRef.size() >= 1 && data.transactionRef.size() <= 128 &&
+        data.status in ['SUCCESS', 'PENDING', 'FAILED', 'EXPIRED', 'CANCELLED'] &&
+        (!('razorpayOrderId' in data) || (data.razorpayOrderId is string && data.razorpayOrderId.size() <= 128)) &&
+        (!('razorpayPaymentId' in data) || (data.razorpayPaymentId is string && data.razorpayPaymentId.size() <= 128)) &&
+        (!('razorpaySignature' in data) || (data.razorpaySignature is string && data.razorpaySignature.size() <= 256)) &&
+        (!('signatureVerified' in data) || data.signatureVerified is bool) &&
+        (!('verificationSource' in data) || (data.verificationSource is string && data.verificationSource.size() <= 80)) &&
+        (!('paymentMode' in data) || data.paymentMode in ['RAZORPAY', 'MOCK']) &&
+        (!('paymentStatus' in data) || data.paymentStatus in ['SUCCESS', 'SIMULATED_SUCCESS', 'PENDING', 'FAILED', 'EXPIRED', 'CANCELLED']) &&
+        (!('mockTransactionId' in data) || (data.mockTransactionId is string && data.mockTransactionId.size() <= 128)) &&
+        (!('installmentPlanId' in data) || (data.installmentPlanId is string && data.installmentPlanId.size() <= 128)) &&
+        (!('installmentIndex' in data) || (data.installmentIndex is int && data.installmentIndex >= 0 && data.installmentIndex <= 3)) &&
+        isBoundedStringList(data.participantUids, 4) &&
+        data.customerUid in data.participantUids &&
+        data.providerUid in data.participantUids;
+    }
+
+    function isSequentialInstallmentList(listVal, count) {
+      return listVal is list && listVal.size() == count &&
+        (count < 2 || listVal[1].status != 'PAID' || listVal[0].status == 'PAID') &&
+        (count < 3 || listVal[2].status != 'PAID' || (listVal[0].status == 'PAID' && listVal[1].status == 'PAID'));
+    }
+
+    function isValidInstallmentPlan(data) {
+      return data.quotationId is string && isValidId(data.quotationId) &&
+        data.projectId is string && data.projectId.size() >= 1 && data.projectId.size() <= 128 &&
+        (!('projectName' in data) || (data.projectName is string && data.projectName.size() <= 100)) &&
+        data.customerUid is string && data.customerUid.size() >= 1 && data.customerUid.size() <= 128 &&
+        data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 80 &&
+        data.contractorUid is string && data.contractorUid.size() >= 1 && data.contractorUid.size() <= 128 &&
+        data.contractorName is string && data.contractorName.size() >= 1 && data.contractorName.size() <= 100 &&
+        data.providerType == 'CONTRACTOR' &&
+        data.totalAmount is number && data.totalAmount > 0 &&
+        data.paidAmount is number && data.paidAmount >= 0 && data.paidAmount <= data.totalAmount + 0.05 &&
+        data.installmentCount is int && data.installmentCount >= 1 && data.installmentCount <= 3 &&
+        data.paidInstallmentsCount is int && data.paidInstallmentsCount >= 0 && data.paidInstallmentsCount <= data.installmentCount &&
+        (!('paymentMode' in data) || data.paymentMode in ['RAZORPAY', 'MOCK']) &&
+        (!('paymentStatus' in data) || data.paymentStatus in ['SUCCESS', 'SIMULATED_SUCCESS', 'PENDING', 'FAILED', 'EXPIRED', 'CANCELLED']) &&
+        (!('mockTransactionId' in data) || (data.mockTransactionId is string && data.mockTransactionId.size() <= 128)) &&
+        isSequentialInstallmentList(data.installments, data.installmentCount) &&
+        isBoundedStringList(data.participantUids, 4) &&
+        data.customerUid in data.participantUids &&
+        data.contractorUid in data.participantUids;
+    }
+
+    function isValidPendingCheckout(data) {
+      return data.checkoutType in ['MATERIAL', 'QUOTATION', 'INSTALLMENT'] &&
+        data.orderId is string && isValidId(data.orderId) &&
+        data.orderNumber is string && data.orderNumber.size() >= 3 && data.orderNumber.size() <= 40 &&
+        data.customerUid is string && data.customerUid.size() >= 1 && data.customerUid.size() <= 128 &&
+        data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 80 &&
+        data.payeeUid is string && data.payeeUid.size() >= 1 && data.payeeUid.size() <= 128 &&
+        data.payeeName is string && data.payeeName.size() >= 1 && data.payeeName.size() <= 100 &&
+        (!('projectId' in data) || (data.projectId is string && data.projectId.size() <= 128)) &&
+        (!('projectName' in data) || (data.projectName is string && data.projectName.size() <= 100)) &&
+        (!('quotationId' in data) || (data.quotationId is string && data.quotationId.size() <= 128)) &&
+        (!('installmentPlanId' in data) || (data.installmentPlanId is string && data.installmentPlanId.size() <= 128)) &&
+        (!('installmentIndex' in data) || (data.installmentIndex is int && data.installmentIndex >= 0 && data.installmentIndex <= 3)) &&
+        (!('installmentTitle' in data) || (data.installmentTitle is string && data.installmentTitle.size() <= 120)) &&
+        (!('deliveryAddress' in data) || (data.deliveryAddress is string && data.deliveryAddress.size() <= 350)) &&
+        (!('notes' in data) || (data.notes is string && data.notes.size() <= 500)) &&
+        (!('lines' in data) || (data.lines is list && data.lines.size() <= 30)) &&
+        (!('subtotal' in data) || (data.subtotal is number && data.subtotal >= 0)) &&
+        (!('bulkDiscountAmount' in data) || (data.bulkDiscountAmount is number && data.bulkDiscountAmount >= 0)) &&
+        (!('deliveryCharge' in data) || (data.deliveryCharge is number && data.deliveryCharge >= 0)) &&
+        (!('gstAmount' in data) || (data.gstAmount is number && data.gstAmount >= 0)) &&
+        data.totalAmount is number && data.totalAmount > 0 &&
+        (!('razorpayOrderId' in data) || (data.razorpayOrderId is string && data.razorpayOrderId.size() <= 128)) &&
+        (!('razorpayPaymentId' in data) || (data.razorpayPaymentId is string && data.razorpayPaymentId.size() <= 128)) &&
+        (!('razorpaySignature' in data) || (data.razorpaySignature is string && data.razorpaySignature.size() <= 256)) &&
+        (!('razorpayPaymentLinkId' in data) || (data.razorpayPaymentLinkId is string && data.razorpayPaymentLinkId.size() <= 128)) &&
+        (!('razorpayQrId' in data) || (data.razorpayQrId is string && data.razorpayQrId.size() <= 128)) &&
+        (!('razorpayQrImageUrl' in data) || (data.razorpayQrImageUrl is string && data.razorpayQrImageUrl.size() <= 500)) &&
+        (!('paymentLinkUrl' in data) || (data.paymentLinkUrl is string && data.paymentLinkUrl.size() <= 500)) &&
+        (!('qrPayload' in data) || (data.qrPayload is string && data.qrPayload.size() <= 1000)) &&
+        data.liveApiBacked is bool &&
+        data.status in ['PENDING', 'PAID', 'FAILED', 'EXPIRED', 'CANCELLED'] &&
+        (!('failureReason' in data) || (data.failureReason is string && data.failureReason.size() <= 300)) &&
+        (!('transactionRef' in data) || (data.transactionRef is string && data.transactionRef.size() <= 128)) &&
+        (!('paymentMode' in data) || data.paymentMode in ['RAZORPAY', 'MOCK']) &&
+        (!('paymentStatus' in data) || data.paymentStatus in ['SUCCESS', 'SIMULATED_SUCCESS', 'PENDING', 'FAILED', 'EXPIRED', 'CANCELLED']) &&
+        (!('mockTransactionId' in data) || (data.mockTransactionId is string && data.mockTransactionId.size() <= 128)) &&
+        (!('expiresAtEpochMs' in data) || data.expiresAtEpochMs is int) &&
+        isBoundedStringList(data.participantUids, 4) &&
+        data.customerUid in data.participantUids;
+    }
+
+    function isValidMaterialOrder(data) {
+      return data.orderNumber is string && data.orderNumber.size() >= 4 && data.orderNumber.size() <= 40 &&
+        data.customerUid is string && data.customerUid.size() >= 1 && data.customerUid.size() <= 128 &&
+        data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 80 &&
+        data.supplierUid is string && data.supplierUid.size() >= 1 && data.supplierUid.size() <= 128 &&
+        data.supplierName is string && data.supplierName.size() >= 1 && data.supplierName.size() <= 100 &&
+        (!('projectId' in data) || (data.projectId is string && data.projectId.size() <= 128)) &&
+        (!('projectName' in data) || (data.projectName is string && data.projectName.size() <= 100)) &&
+        data.deliveryAddress is string && data.deliveryAddress.size() >= 4 && data.deliveryAddress.size() <= 350 &&
+        (!('notes' in data) || (data.notes is string && data.notes.size() <= 500)) &&
+        data.items is list && data.items.size() >= 1 && data.items.size() <= 30 &&
+        data.subtotal is number && data.subtotal > 0 &&
+        (!('bulkDiscountAmount' in data) || (data.bulkDiscountAmount is number && data.bulkDiscountAmount >= 0)) &&
+        (!('deliveryCharge' in data) || (data.deliveryCharge is number && data.deliveryCharge >= 0)) &&
+        data.gstAmount is number && data.gstAmount >= 0 &&
+        data.totalAmount is number && data.totalAmount > 0 &&
+        data.paymentId is string && data.paymentId.size() >= 1 && data.paymentId.size() <= 128 &&
+        data.transactionRef is string && data.transactionRef.size() >= 3 && data.transactionRef.size() <= 128 &&
+        (!('razorpayOrderId' in data) || (data.razorpayOrderId is string && data.razorpayOrderId.size() <= 128)) &&
+        (!('razorpayPaymentId' in data) || (data.razorpayPaymentId is string && data.razorpayPaymentId.size() <= 128)) &&
+        (!('razorpaySignature' in data) || (data.razorpaySignature is string && data.razorpaySignature.size() <= 256)) &&
+        (!('paymentMode' in data) || data.paymentMode in ['RAZORPAY', 'MOCK']) &&
+        (!('mockTransactionId' in data) || (data.mockTransactionId is string && data.mockTransactionId.size() <= 128)) &&
+        data.paymentStatus in ['SUCCESS', 'SIMULATED_SUCCESS', 'PENDING', 'FAILED', 'EXPIRED', 'CANCELLED'] &&
+        data.orderStatus in ['PAYMENT_CONFIRMED', 'PROCESSING', 'DISPATCHED', 'OUT_FOR_DELIVERY', 'DELIVERED'] &&
+        (!('estimatedDeliveryDate' in data) || (data.estimatedDeliveryDate is string && data.estimatedDeliveryDate.size() <= 40)) &&
+        (!('deliveryPartner' in data) || (data.deliveryPartner is string && data.deliveryPartner.size() <= 100)) &&
+        (!('trackingId' in data) || (data.trackingId is string && data.trackingId.size() <= 80)) &&
+        (!('dispatchRemarks' in data) || (data.dispatchRemarks is string && data.dispatchRemarks.size() <= 300)) &&
+        data.statusHistory is list && data.statusHistory.size() >= 1 && data.statusHistory.size() <= 25 &&
+        isBoundedStringList(data.participantUids, 4) &&
+        data.customerUid in data.participantUids &&
+        data.supplierUid in data.participantUids;
+    }
+
+    function isValidDeliveryAddress(data) {
+      return data.userUid is string && data.userUid.size() >= 1 && data.userUid.size() <= 128 &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 80 &&
+        data.mobileNumber is string && data.mobileNumber.size() >= 10 && data.mobileNumber.size() <= 18 &&
+        data.houseBuilding is string && data.houseBuilding.size() >= 1 && data.houseBuilding.size() <= 120 &&
+        data.street is string && data.street.size() >= 2 && data.street.size() <= 160 &&
+        data.city is string && data.city.size() >= 2 && data.city.size() <= 80 &&
+        data.state is string && data.state.size() >= 2 && data.state.size() <= 80 &&
+        data.pinCode is string && data.pinCode.size() >= 5 && data.pinCode.size() <= 12 &&
+        data.country is string && data.country.size() >= 2 && data.country.size() <= 80 &&
+        data.isDefault is bool;
+    }
+
+    function isValidPortfolioProject(data) {
+      return data.providerUid is string && data.providerUid.size() >= 1 && data.providerUid.size() <= 128 &&
+        data.providerType in ['DESIGNER', 'CONTRACTOR'] &&
+        data.projectName is string && data.projectName.size() >= 2 && data.projectName.size() <= 120 &&
+        data.location is string && data.location.size() >= 2 && data.location.size() <= 100 &&
+        data.description is string && data.description.size() >= 4 && data.description.size() <= 800 &&
+        data.completionDate is string && data.completionDate.size() >= 2 && data.completionDate.size() <= 40 &&
+        data.projectType is string && data.projectType.size() >= 2 && data.projectType.size() <= 60 &&
+        (!('images' in data) || isBoundedStringList(data.images, 6));
+    }
+
+    function isValidProviderReview(data) {
+      return data.providerUid is string && data.providerUid.size() >= 1 && data.providerUid.size() <= 128 &&
+        data.providerType in ['DESIGNER', 'CONTRACTOR'] &&
+        data.customerUid is string && data.customerUid.size() >= 1 && data.customerUid.size() <= 128 &&
+        data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 80 &&
+        data.projectId is string && isValidId(data.projectId) &&
+        data.projectName is string && data.projectName.size() >= 1 && data.projectName.size() <= 100 &&
+        data.rating is int && data.rating >= 1 && data.rating <= 5 &&
+        (!('comment' in data) || (data.comment is string && data.comment.size() <= 800)) &&
+        data.reviewDate is string && data.reviewDate.size() >= 4 && data.reviewDate.size() <= 40 &&
+        data.moderatedHidden is bool &&
+        (!('moderationReason' in data) || (data.moderationReason is string && data.moderationReason.size() <= 300));
+    }
+
+    function isValidComplaintRecord(data) {
+      return data.customerUid is string && data.customerUid.size() >= 1 && data.customerUid.size() <= 128 &&
+        data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 80 &&
+        data.targetUid is string && data.targetUid.size() >= 1 && data.targetUid.size() <= 128 &&
+        data.targetName is string && data.targetName.size() >= 1 && data.targetName.size() <= 100 &&
+        data.targetRole in ['SUPPLIER', 'CONTRACTOR'] &&
+        (!('orderId' in data) || (data.orderId is string && data.orderId.size() <= 128)) &&
+        (!('projectId' in data) || (data.projectId is string && data.projectId.size() <= 128)) &&
+        data.subject is string && data.subject.size() >= 2 && data.subject.size() <= 140 &&
+        data.description is string && data.description.size() >= 4 && data.description.size() <= 1000 &&
+        data.status in ['OPEN', 'IN_PROGRESS', 'RESOLVED', 'CLOSED'] &&
+        (!('providerResponse' in data) || (data.providerResponse is string && data.providerResponse.size() <= 800)) &&
+        (!('adminNote' in data) || (data.adminNote is string && data.adminNote.size() <= 500)) &&
+        isBoundedStringList(data.participantUids, 4) &&
+        data.customerUid in data.participantUids &&
+        data.targetUid in data.participantUids;
+    }
+
+    function isValidConversationThread(data) {
+      return data.customerUid is string && data.customerUid.size() >= 1 && data.customerUid.size() <= 128 &&
+        data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 80 &&
+        data.professionalUid is string && data.professionalUid.size() >= 1 && data.professionalUid.size() <= 128 &&
+        data.professionalName is string && data.professionalName.size() >= 1 && data.professionalName.size() <= 100 &&
+        data.professionalRole in ['DESIGNER', 'CONTRACTOR'] &&
+        (!('relatedProjectId' in data) || (data.relatedProjectId is string && data.relatedProjectId.size() <= 128)) &&
+        (!('relatedInquiryId' in data) || (data.relatedInquiryId is string && data.relatedInquiryId.size() <= 128)) &&
+        (!('lastMessage' in data) || (data.lastMessage is string && data.lastMessage.size() <= 500)) &&
+        (!('lastSenderUid' in data) || (data.lastSenderUid is string && data.lastSenderUid.size() <= 128)) &&
+        (!('unreadByCustomer' in data) || (data.unreadByCustomer is int && data.unreadByCustomer >= 0)) &&
+        (!('unreadByProfessional' in data) || (data.unreadByProfessional is int && data.unreadByProfessional >= 0)) &&
+        isBoundedStringList(data.participantUids, 4) &&
+        data.customerUid in data.participantUids &&
+        data.professionalUid in data.participantUids;
+    }
+
+    function isValidChatMessageRecord(data) {
+      return data.conversationId is string && isValidId(data.conversationId) &&
+        data.senderUid is string && data.senderUid.size() >= 1 && data.senderUid.size() <= 128 &&
+        data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 100 &&
+        data.senderRole in ['CUSTOMER', 'DESIGNER', 'CONTRACTOR', 'ADMIN'] &&
+        data.text is string && data.text.size() >= 1 && data.text.size() <= 1200 &&
+        data.messageType in ['TEXT', 'INQUIRY'] &&
+        (!('relatedProjectId' in data) || (data.relatedProjectId is string && data.relatedProjectId.size() <= 128)) &&
+        (!('relatedInquiryId' in data) || (data.relatedInquiryId is string && data.relatedInquiryId.size() <= 128)) &&
+        data.readByCustomer is bool &&
+        data.readByProfessional is bool &&
+        isBoundedStringList(data.participantUids, 4) &&
+        data.senderUid in data.participantUids;
+    }
+
+    function isValidSettlementRecord(data) {
+      return data.supplierUid is string && data.supplierUid.size() >= 1 && data.supplierUid.size() <= 128 &&
+        data.supplierName is string && data.supplierName.size() >= 1 && data.supplierName.size() <= 100 &&
+        data.orderId is string && isValidId(data.orderId) &&
+        data.paymentId is string && data.paymentId.size() >= 1 && data.paymentId.size() <= 128 &&
+        (!('razorpayPaymentId' in data) || (data.razorpayPaymentId is string && data.razorpayPaymentId.size() <= 128)) &&
+        data.orderAmount is number && data.orderAmount > 0 &&
+        data.platformCommission is number && data.platformCommission >= 0 &&
+        data.supplierPayableAmount is number && data.supplierPayableAmount >= 0 &&
+        data.settlementStatus in ['PENDING', 'PROCESSING', 'SETTLED', 'FAILED'] &&
+        (!('settlementDate' in data) || (data.settlementDate is string && data.settlementDate.size() <= 40)) &&
+        (!('settlementReferenceId' in data) || (data.settlementReferenceId is string && data.settlementReferenceId.size() <= 128));
+    }
+
+    function isValidNotification(data) {
+      return data.recipientUid is string && data.recipientUid.size() >= 1 && data.recipientUid.size() <= 128 &&
+        data.title is string && data.title.size() >= 2 && data.title.size() <= 120 &&
+        data.body is string && data.body.size() >= 2 && data.body.size() <= 400 &&
+        data.category in ['ACCESS', 'PROJECT', 'DESIGN', 'QUOTATION', 'PAYMENT', 'ORDER', 'SUPPORT', 'MESSAGE', 'COMPLAINT'] &&
+        (!('targetId' in data) || (data.targetId is string && data.targetId.size() <= 128)) &&
+        data.read is bool;
+    }
+
+    function isValidSupportTicket(data) {
+      return data.userUid is string && data.userUid.size() >= 1 && data.userUid.size() <= 128 &&
+        data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 80 &&
+        data.userRole in ['CUSTOMER', 'DESIGNER', 'CONTRACTOR', 'SUPPLIER', 'ADMIN'] &&
+        data.subject is string && data.subject.size() >= 2 && data.subject.size() <= 120 &&
+        data.category in ['COMPLAINT', 'BUG', 'ASSISTANCE', 'PAYMENT_ISSUE'] &&
+        data.message is string && data.message.size() >= 4 && data.message.size() <= 1000 &&
+        data.status in ['OPEN', 'IN_PROGRESS', 'RESOLVED'] &&
+        (!('adminReply' in data) || (data.adminReply is string && data.adminReply.size() <= 600));
+    }
+
+    function isValidCustomerPaymentState(data) {
+      return (
+        (
+          data.status in ['PENDING', 'FAILED', 'CANCELLED', 'EXPIRED'] &&
+          (!('paymentMode' in data) || data.paymentMode == 'RAZORPAY') &&
+          (!('paymentStatus' in data) || data.paymentStatus in ['PENDING', 'FAILED', 'CANCELLED', 'EXPIRED'])
+        ) ||
+        (
+          data.status == 'SUCCESS' &&
+          (!('paymentMode' in data) || data.paymentMode in ['RAZORPAY', 'MOCK']) &&
+          (!('paymentStatus' in data) || data.paymentStatus in ['SUCCESS', 'SIMULATED_SUCCESS'])
+        )
+      );
+    }
+
+    function isPaymentMatchingMaterialOrder(orderData, paymentId, inc) {
+      return orderData.paymentId == paymentId && orderData.totalAmount == inc.amount;
+    }
+
+    function isValidSequentialInstallmentPayment(inc, planData) {
+      return (
+        inc.installmentIndex == 1 ||
+        (inc.installmentIndex == 2 && planData.installments[0].status == 'PAID') ||
+        (inc.installmentIndex == 3 && planData.installments[0].status == 'PAID' && planData.installments[1].status == 'PAID')
+      ) &&
+      inc.installmentIndex <= planData.installmentCount &&
+      inc.amount >= planData.installments[inc.installmentIndex - 1].amount - 0.05;
+    }
+
+    function isValidInstallmentPlanForPayment(inc) {
+      return exists(/databases/$(database)/documents/installment_plans/$(inc.installmentPlanId)) &&
+        isValidSequentialInstallmentPayment(inc, get(/databases/$(database)/documents/installment_plans/$(inc.installmentPlanId)).data);
+    }
+
+    function isValidQuotationBackedPayment(inc, q, uid) {
+      return (
+        !('installmentIndex' in inc) ||
+        inc.installmentIndex == 0 ||
+        (
+          q.providerType == 'CONTRACTOR' &&
+          'installmentPlanId' in inc &&
+          inc.installmentPlanId == inc.quotationId &&
+          inc.installmentIndex in [1, 2, 3] &&
+          (inc.status != 'SUCCESS' || isValidInstallmentPlanForPayment(inc))
+        )
+      ) &&
+      (
+        (
+          inc.customerUid == uid &&
+          (!('signatureVerified' in inc) || inc.signatureVerified == false) &&
+          isValidCustomerPaymentState(inc) &&
+          isApprovedRole('CUSTOMER') &&
+          (
+            inc.status != 'SUCCESS' ||
+            (
+              q.customerUid == uid &&
+              q.providerUid == inc.providerUid &&
+              (
+                ('installmentIndex' in inc && inc.installmentIndex in [1, 2, 3]) ||
+                inc.amount >= q.quotedPrice - 0.05
+              )
+            )
+          )
+        ) ||
+        isAdmin()
+      );
+    }
+
+    function isOrderPaymentAfterValid(payData, orderId, incomingOrder) {
+      return payData.status == 'SUCCESS' &&
+        payData.amount == incomingOrder.totalAmount &&
+        payData.customerUid == incomingOrder.customerUid &&
+        payData.providerUid == incomingOrder.supplierUid &&
+        payData.orderId == orderId;
+    }
+
+    function isSettlementPaymentAfterValid(payData, customerUid, checkCustomer) {
+      return payData.status == 'SUCCESS' &&
+        (!checkCustomer || payData.customerUid == customerUid);
+    }
+
+    function isPendingCheckoutPaidAfterValid(payData, customerUid) {
+      return payData.status == 'SUCCESS' && payData.customerUid == customerUid;
+    }
+
+    // --- COLLECTION RULES ---
+
+    match /admins/{adminUid} {
+      allow get: if isSignedIn() && isValidId(adminUid) && (request.auth.uid == adminUid || isAdmin());
+      allow list, write: if false;
+    }
+
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isSignedIn() &&
+        isValidId(userId) &&
+        request.auth.uid == userId &&
+        isValidUserAccount(incoming()) &&
+        incoming().uid == request.auth.uid &&
+        incoming().keys().hasAll(['uid', 'fullName', 'email', 'role', 'accessStatus', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly([
+          'uid', 'fullName', 'email', 'phone', 'address', 'photoUrl', 'role', 'accessStatus',
+          'businessName', 'gstin', 'businessEmail', 'businessAddress', 'mobileVerified',
+          'specialization', 'location', 'experienceYears', 'startingPrice',
+          'bio', 'adminNote', 'rejectionReason', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidServerTimestamp(incoming().createdAt) &&
+        isValidServerTimestamp(incoming().updatedAt) &&
+        (
+          (isAdmin() && incoming().role == 'ADMIN' && incoming().accessStatus == 'APPROVED') ||
+          (!isAdmin() && incoming().role == 'CUSTOMER' && incoming().accessStatus == 'APPROVED') ||
+          (!isAdmin() && incoming().role in ['DESIGNER', 'CONTRACTOR', 'SUPPLIER'] && incoming().accessStatus == 'PENDING' && isValidGstinFormat(incoming().gstin))
+        );
+
+      allow update: if isSignedIn() &&
+        isValidId(userId) &&
+        isValidUserAccount(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        isValidServerTimestamp(incoming().updatedAt) &&
+        (
+          (
+            isAdmin() &&
+            (
+              (existing().role == 'CUSTOMER' && incoming().role == 'CUSTOMER') ||
+              (existing().role in ['DESIGNER', 'CONTRACTOR', 'SUPPLIER'] && incoming().role in ['DESIGNER', 'CONTRACTOR', 'SUPPLIER']) ||
+              (existing().role == 'ADMIN' && incoming().role == 'ADMIN')
+            ) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'role', 'accessStatus', 'adminNote', 'rejectionReason', 'fullName', 'phone', 'address',
+              'businessName', 'gstin', 'businessEmail', 'businessAddress', 'mobileVerified',
+              'specialization', 'location', 'experienceYears', 'startingPrice', 'bio', 'updatedAt'
+            ])
+          ) ||
+          (
+            request.auth.uid == userId &&
+            existing().accessStatus != 'SUSPENDED' &&
+            (
+              // Approved or pending user editing own profile without altering role or accessStatus
+              (
+                incoming().role == existing().role &&
+                incoming().accessStatus == existing().accessStatus &&
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'fullName', 'phone', 'address', 'photoUrl', 'businessName', 'businessEmail', 'businessAddress',
+                  'specialization', 'location', 'experienceYears', 'startingPrice', 'bio', 'updatedAt'
+                ])
+              ) ||
+              // Legacy pending customer auto-activation (no verification required for customers)
+              (
+                existing().role == 'CUSTOMER' &&
+                existing().accessStatus == 'PENDING' &&
+                incoming().role == 'CUSTOMER' &&
+                incoming().accessStatus == 'APPROVED' &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['accessStatus', 'updatedAt'])
+              ) ||
+              // Rejected or Action Required user re-applying (Customer role locked as Customer; Business enters PENDING for admin review)
+              (
+                existing().accessStatus in ['REJECTED', 'ACTION_REQUIRED'] &&
+                (
+                  (existing().role == 'CUSTOMER' && incoming().role == 'CUSTOMER' && incoming().accessStatus == 'APPROVED') ||
+                  (existing().role in ['DESIGNER', 'CONTRACTOR', 'SUPPLIER'] && incoming().role in ['DESIGNER', 'CONTRACTOR', 'SUPPLIER'] && incoming().accessStatus == 'PENDING' && isValidGstinFormat(incoming().gstin))
+                ) &&
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'role', 'accessStatus', 'fullName', 'phone', 'address', 'businessName',
+                  'gstin', 'businessEmail', 'businessAddress', 'mobileVerified',
+                  'specialization', 'location', 'experienceYears', 'startingPrice', 'bio',
+                  'rejectionReason', 'updatedAt'
+                ])
+              )
+            )
+          )
+        );
+
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    match /gstin_registry/{gstin} {
+      allow get: if isSignedIn() && isValidGstinFormat(gstin);
+      allow list: if isAdmin();
+
+      allow create: if isSignedIn() &&
+        isValidGstinFormat(gstin) &&
+        isValidGstinEntry(incoming()) &&
+        incoming().gstin == gstin &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().keys().hasAll(['gstin', 'ownerUid', 'businessName', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['gstin', 'ownerUid', 'businessName', 'createdAt', 'updatedAt']) &&
+        isValidServerTimestamp(incoming().createdAt) &&
+        isValidServerTimestamp(incoming().updatedAt) &&
+        !exists(/databases/$(database)/documents/gstin_registry/$(gstin));
+
+      allow update: if isSignedIn() &&
+        isValidGstinFormat(gstin) &&
+        isValidGstinEntry(incoming()) &&
+        incoming().gstin == existing().gstin &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().createdAt == existing().createdAt &&
+        isValidServerTimestamp(incoming().updatedAt) &&
+        (
+          isAdmin() ||
+          (existing().ownerUid == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['businessName', 'updatedAt']))
+        );
+
+      allow delete: if isSignedIn() && isValidGstinFormat(gstin) && (isAdmin() || existing().ownerUid == request.auth.uid);
+    }
+
+    match /business_documents/{docId} {
+      allow get: if isSignedIn() && isValidId(docId) && (isAdmin() || docId.matches('^' + request.auth.uid + '_.*$') || (resource != null && existing().ownerUid == request.auth.uid));
+      allow list: if isSignedIn() && (isAdmin() || existing().ownerUid == request.auth.uid);
+
+      allow create: if isSignedIn() &&
+        isValidId(docId) &&
+        isValidBusinessDocument(incoming()) &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().verificationStatus == 'SUBMITTED' &&
+        incoming().keys().hasAll([
+          'ownerUid', 'docType', 'label', 'fileName', 'mimeType', 'fileSizeBytes',
+          'contentBase64', 'verificationStatus', 'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'ownerUid', 'docType', 'label', 'fileName', 'mimeType', 'fileSizeBytes',
+          'contentBase64', 'verificationStatus', 'adminRemarks', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidServerTimestamp(incoming().createdAt) &&
+        isValidServerTimestamp(incoming().updatedAt);
+
+      allow update: if isSignedIn() &&
+        isValidId(docId) &&
+        isValidBusinessDocument(incoming()) &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().createdAt == existing().createdAt &&
+        isValidServerTimestamp(incoming().updatedAt) &&
+        (
+          (
+            isAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['verificationStatus', 'adminRemarks', 'updatedAt'])
+          ) ||
+          (
+            existing().ownerUid == request.auth.uid &&
+            incoming().verificationStatus == 'SUBMITTED' &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'docType', 'label', 'fileName', 'mimeType', 'fileSizeBytes',
+              'contentBase64', 'verificationStatus', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isSignedIn() && isValidId(docId) && (isAdmin() || existing().ownerUid == request.auth.uid);
+    }
+
+    match /providers/{providerId} {
+      allow get: if isSignedIn() && isValidId(providerId) && (isAdmin() || resource == null || existing().verified == true || existing().ownerUid == request.auth.uid);
+      allow list: if isSignedIn() && (isAdmin() || existing().verified == true || existing().ownerUid == request.auth.uid);
+
+      allow create: if isSignedIn() &&
+        isValidId(providerId) &&
+        isValidProviderListing(incoming()) &&
+        incoming().keys().hasAll(['ownerUid', 'providerType', 'name', 'location', 'verified', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly([
+          'ownerUid', 'providerType', 'name', 'location', 'specialization', 'services',
+          'experienceYears', 'startingPrice', 'rating', 'reviewCount', 'completedProjects',
+          'ongoingProjects', 'bio', 'companyLogo', 'businessAddress', 'contactPhone',
+          'contactEmail', 'showContactPublicly', 'portfolioImages', 'deliveryCharge',
+          'freeDeliveryAbove', 'dispatchAddress', 'verified', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidServerTimestamp(incoming().createdAt) &&
+        isValidServerTimestamp(incoming().updatedAt) &&
+        (
+          isAdmin() ||
+          (isApprovedUser() && incoming().ownerUid == request.auth.uid && providerId == request.auth.uid && incoming().verified == true && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == incoming().providerType)
+        );
+
+      allow update: if isSignedIn() &&
+        isValidId(providerId) &&
+        isValidProviderListing(incoming()) &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().providerType == existing().providerType &&
+        incoming().createdAt == existing().createdAt &&
+        isValidServerTimestamp(incoming().updatedAt) &&
+        (
+          isAdmin() ||
+          (
+            isApprovedUser() &&
+            existing().ownerUid == request.auth.uid &&
+            incoming().verified == existing().verified &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'location', 'specialization', 'services', 'experienceYears',
+              'startingPrice', 'bio', 'completedProjects', 'ongoingProjects',
+              'companyLogo', 'businessAddress', 'contactPhone', 'contactEmail',
+              'showContactPublicly', 'portfolioImages', 'deliveryCharge',
+              'freeDeliveryAbove', 'dispatchAddress', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isAdmin() && isValidId(providerId);
+    }
+
+    match /materials/{materialId} {
+      allow get: if isSignedIn() && isValidId(materialId) && (isAdmin() || resource == null || existing().available == true || existing().supplierUid == request.auth.uid);
+      allow list: if isSignedIn() && (isAdmin() || existing().available == true || existing().supplierUid == request.auth.uid);
+
+      allow create: if isSignedIn() &&
+        isValidId(materialId) &&
+        isValidMaterialItem(incoming()) &&
+        incoming().keys().hasAll(['supplierUid', 'supplierName', 'category', 'productName', 'price', 'unit', 'available', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly([
+          'supplierUid', 'supplierName', 'supplierLocation', 'category', 'productName',
+          'price', 'unit', 'stockQuantity', 'minStockLevel', 'minOrderQuantity', 'maxOrderQuantity',
+          'bulkMinQuantity', 'bulkDiscountPercent', 'available', 'specifications',
+          'imageUrl', 'imageStoragePath', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidServerTimestamp(incoming().createdAt) &&
+        isValidServerTimestamp(incoming().updatedAt) &&
+        (isAdmin() || (isApprovedRole('SUPPLIER') && incoming().supplierUid == request.auth.uid));
+
+      allow update: if isSignedIn() &&
+        isValidId(materialId) &&
+        isValidMaterialItem(incoming()) &&
+        incoming().supplierUid == existing().supplierUid &&
+        incoming().createdAt == existing().createdAt &&
+        isValidServerTimestamp(incoming().updatedAt) &&
+        (
+          isAdmin() ||
+          (
+            isApprovedRole('SUPPLIER') &&
+            existing().supplierUid == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'supplierName', 'supplierLocation', 'category', 'productName',
+              'price', 'unit', 'stockQuantity', 'minStockLevel', 'minOrderQuantity', 'maxOrderQuantity',
+              'bulkMinQuantity', 'bulkDiscountPercent', 'available', 'specifications',
+              'imageUrl', 'imageStoragePath', 'updatedAt'
+            ])
+          ) ||
+          (
+            isApprovedRole('CUSTOMER') &&
+            existing().available == true &&
+            'stockQuantity' in existing() &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['stockQuantity', 'available', 'updatedAt']) &&
+            'stockQuantity' in incoming() &&
+            incoming().stockQuantity is int &&
+            incoming().stockQuantity >= 0 &&
+            incoming().stockQuantity < existing().stockQuantity &&
+            incoming().available == (incoming().stockQuantity > 0)
+          )
+        );
+
+      allow delete: if isSignedIn() && isValidId(materialId) && (isAdmin() || (isApprovedRole('SUPPLIER') && existing().supplierUid == request.auth.uid));
+    }
+
+    match /projects/{projectId} {
+      allow get: if isSignedIn() && isValidId(projectId) && (isAdmin() || resource == null || request.auth.uid in existing().participantUids);
+      allow list: if isSignedIn() && (isAdmin() || request.auth.uid in existing().participantUids);
+
+      allow create: if isSignedIn() &&
+        isValidId(projectId) &&
+        isValidProject(incoming()) &&
+        incoming().keys().hasAll([
+          'customerUid', 'customerName', 'name', 'location', 'plotArea', 'areaUnit',
+          'propertyType', 'floors', 'budget', 'status', 'progressPercent', 'participantUids',
+          'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'customerUid', 'customerName', 'name', 'location', 'plotArea', 'areaUnit',
+          'propertyType', 'floors', 'budget', 'preferredStyle', 'expectedStartDate',
+          'additionalRequirements', 'referenceImageUri', 'status', 'progressPercent',
+          'selectedDesignerUid', 'selectedDesignerName', 'selectedContractorUid',
+          'selectedContractorName', 'participantUids', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidServerTimestamp(incoming().createdAt) &&
+        isValidServerTimestamp(incoming().updatedAt) &&
+        isApprovedRole('CUSTOMER') &&
+        incoming().customerUid == request.auth.uid &&
+        incoming().participantUids.size() == 1 &&
+        request.auth.uid in incoming().participantUids;
+
+      allow update: if isSignedIn() &&
+        isValidId(projectId) &&
+        isValidProject(incoming()) &&
+        incoming().customerUid == existing().customerUid &&
+        incoming().createdAt == existing().createdAt &&
+        isValidServerTimestamp(incoming().updatedAt) &&
+        (
+          isAdmin() ||
+          (
+            existing().status != 'COMPLETED' &&
+            existing().status != 'CANCELLED' &&
+            (
+              (
+                existing().customerUid == request.auth.uid &&
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'name', 'location', 'plotArea', 'areaUnit', 'propertyType', 'floors',
+                  'budget', 'preferredStyle', 'expectedStartDate', 'additionalRequirements',
+                  'referenceImageUri', 'status', 'progressPercent', 'selectedDesignerUid',
+                  'selectedDesignerName', 'selectedContractorUid', 'selectedContractorName',
+                  'participantUids', 'updatedAt'
+                ])
+              ) ||
+              (
+                isApprovedRole('DESIGNER') &&
+                (
+                  ('selectedDesignerUid' in existing() && existing().selectedDesignerUid == request.auth.uid) ||
+                  request.auth.uid in existing().participantUids
+                ) &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['status', 'progressPercent', 'updatedAt'])
+              ) ||
+              (
+                isApprovedRole('CONTRACTOR') &&
+                (
+                  ('selectedContractorUid' in existing() && existing().selectedContractorUid == request.auth.uid) ||
+                  request.auth.uid in existing().participantUids
+                ) &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['status', 'progressPercent', 'updatedAt'])
+              )
+            )
+          )
+        );
+
+      allow delete: if isAdmin() && isValidId(projectId);
+
+      match /timeline/{eventId} {
+        allow get: if isSignedIn() && isValidId(projectId) && isValidId(eventId) && (isAdmin() || resource == null || request.auth.uid in existing().participantUids);
+        allow list: if isSignedIn() && (isAdmin() || request.auth.uid in existing().participantUids);
+
+        allow create: if isSignedIn() &&
+          isValidId(projectId) &&
+          isValidId(eventId) &&
+          isValidTimelineEvent(incoming()) &&
+          incoming().projectId == projectId &&
+          incoming().actorUid == request.auth.uid &&
+          incoming().keys().hasAll(['projectId', 'title', 'actorUid', 'actorName', 'actorRole', 'participantUids', 'createdAt']) &&
+          incoming().keys().hasOnly(['projectId', 'title', 'description', 'actorUid', 'actorName', 'actorRole', 'participantUids', 'createdAt']) &&
+          isValidServerTimestamp(incoming().createdAt) &&
+          exists(/databases/$(database)/documents/projects/$(projectId)) &&
+          (
+            isAdmin() ||
+            (
+              isApprovedUser() &&
+              request.auth.uid in incoming().participantUids &&
+              (
+                request.auth.uid in get(/databases/$(database)/documents/projects/$(projectId)).data.participantUids ||
+                ('selectedContractorUid' in get(/databases/$(database)/documents/projects/$(projectId)).data &&
+                  get(/databases/$(database)/documents/projects/$(projectId)).data.selectedContractorUid == request.auth.uid) ||
+                ('selectedDesignerUid' in get(/databases/$(database)/documents/projects/$(projectId)).data &&
+                  get(/databases/$(database)/documents/projects/$(projectId)).data.selectedDesignerUid == request.auth.uid)
+              )
+            )
+          );
+
+        allow update, delete: if isAdmin() && isValidId(projectId) && isValidId(eventId);
+      }
+
+      match /designs/{designId} {
+        allow get: if isSignedIn() && isValidId(projectId) && isValidId(designId) && (isAdmin() || resource == null || request.auth.uid in existing().participantUids);
+        allow list: if isSignedIn() && (isAdmin() || request.auth.uid in existing().participantUids);
+
+        allow create: if isSignedIn() &&
+          isValidId(projectId) &&
+          isValidId(designId) &&
+          isValidDesignDocument(incoming()) &&
+          incoming().projectId == projectId &&
+          incoming().keys().hasAll(['projectId', 'title', 'versionLabel', 'designerUid', 'designerName', 'customerUid', 'status', 'participantUids', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['projectId', 'title', 'versionLabel', 'notes', 'customerFeedback', 'designerUid', 'designerName', 'customerUid', 'status', 'participantUids', 'createdAt', 'updatedAt']) &&
+          isValidServerTimestamp(incoming().createdAt) &&
+          isValidServerTimestamp(incoming().updatedAt) &&
+          exists(/databases/$(database)/documents/projects/$(projectId)) &&
+          (
+            isAdmin() ||
+            (
+              isApprovedRole('DESIGNER') &&
+              incoming().designerUid == request.auth.uid &&
+              incoming().status == 'SUBMITTED' &&
+              get(/databases/$(database)/documents/projects/$(projectId)).data.selectedDesignerUid == request.auth.uid
+            )
+          );
+
+        allow update: if isSignedIn() &&
+          isValidId(projectId) &&
+          isValidId(designId) &&
+          isValidDesignDocument(incoming()) &&
+          incoming().projectId == existing().projectId &&
+          incoming().designerUid == existing().designerUid &&
+          incoming().customerUid == existing().customerUid &&
+          incoming().createdAt == existing().createdAt &&
+          isValidServerTimestamp(incoming().updatedAt) &&
+          (
+            isAdmin() ||
+            (
+              isApprovedRole('CUSTOMER') &&
+              existing().customerUid == request.auth.uid &&
+              existing().status != 'APPROVED' &&
+              incoming().status in ['REVISION_REQUESTED', 'APPROVED'] &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['status', 'customerFeedback', 'updatedAt'])
+            )
+          );
+
+        allow delete: if isAdmin() && isValidId(projectId) && isValidId(designId);
+      }
+    }
+
+    match /service_requests/{requestId} {
+      allow get: if isSignedIn() && isValidId(requestId) && (isAdmin() || resource == null || request.auth.uid in existing().participantUids);
+      allow list: if isSignedIn() && (isAdmin() || request.auth.uid in existing().participantUids);
+
+      allow create: if isSignedIn() &&
+        isValidId(requestId) &&
+        isValidServiceRequest(incoming()) &&
+        incoming().keys().hasAll(['customerUid', 'customerName', 'providerUid', 'providerName', 'providerType', 'projectId', 'projectName', 'requirements', 'status', 'participantUids', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['customerUid', 'customerName', 'providerUid', 'providerName', 'providerType', 'projectId', 'projectName', 'requirements', 'materialItemsSummary', 'status', 'participantUids', 'createdAt', 'updatedAt']) &&
+        isValidServerTimestamp(incoming().createdAt) &&
+        isValidServerTimestamp(incoming().updatedAt) &&
+        exists(/databases/$(database)/documents/projects/$(incoming().projectId)) &&
+        (
+          isAdmin() ||
+          (
+            isApprovedRole('CUSTOMER') &&
+            incoming().customerUid == request.auth.uid &&
+            incoming().status == 'PENDING'
+          )
+        );
+
+      allow update: if isSignedIn() &&
+        isValidId(requestId) &&
+        isValidServiceRequest(incoming()) &&
+        incoming().customerUid == existing().customerUid &&
+        incoming().providerUid == existing().providerUid &&
+        incoming().projectId == existing().projectId &&
+        incoming().createdAt == existing().createdAt &&
+        isValidServerTimestamp(incoming().updatedAt) &&
+        (
+          isAdmin() ||
+          (
+            isApprovedUser() &&
+            request.auth.uid in existing().participantUids &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isAdmin() && isValidId(requestId);
+    }
+
+    match /quotations/{quotationId} {
+      allow get: if isSignedIn() && isValidId(quotationId) && (isAdmin() || resource == null || request.auth.uid in existing().participantUids);
+      allow list: if isSignedIn() && (isAdmin() || request.auth.uid in existing().participantUids);
+
+      allow create: if isSignedIn() &&
+        isValidId(quotationId) &&
+        isValidQuotation(incoming()) &&
+        incoming().keys().hasAll(['requestId', 'projectId', 'projectName', 'customerUid', 'customerName', 'providerUid', 'providerName', 'providerType', 'quotedPrice', 'description', 'validityDate', 'status', 'participantUids', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly([
+          'requestId', 'projectId', 'projectName', 'customerUid', 'customerName',
+          'providerUid', 'providerName', 'providerType', 'quotedPrice', 'description',
+          'validityDate', 'paymentTerms', 'installmentsEnabled', 'installmentCount',
+          'installmentSchedule', 'paidAmount', 'paidInstallmentsCount',
+          'paymentMode', 'paymentStatus', 'mockTransactionId',
+          'status', 'participantUids', 'createdAt', 'updatedAt'
+        ]) &&
+        (!('installmentsEnabled' in incoming()) || incoming().installmentsEnabled == false || incoming().providerType == 'CONTRACTOR') &&
+        (!('paidAmount' in incoming()) || incoming().paidAmount == 0) &&
+        (!('paidInstallmentsCount' in incoming()) || incoming().paidInstallmentsCount == 0) &&
+        isValidServerTimestamp(incoming().createdAt) &&
+        isValidServerTimestamp(incoming().updatedAt) &&
+        exists(/databases/$(database)/documents/service_requests/$(incoming().requestId)) &&
+        (
+          isAdmin() ||
+          (
+            isApprovedUser() &&
+            incoming().providerUid == request.auth.uid &&
+            incoming().status == 'PENDING'
+          )
+        );
+
+      allow update: if isSignedIn() &&
+        isValidId(quotationId) &&
+        incoming().customerUid == existing().customerUid &&
+        incoming().providerUid == existing().providerUid &&
+        incoming().requestId == existing().requestId &&
+        incoming().createdAt == existing().createdAt &&
+        isValidServerTimestamp(incoming().updatedAt) &&
+        (
+          (
+            isApprovedRole('CUSTOMER') &&
+            existing().customerUid == request.auth.uid &&
+            existing().status != 'PAID' &&
+            incoming().status in ['ACCEPTED', 'REJECTED'] &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) &&
+            !(incoming().status == 'REJECTED' && ('paidAmount' in existing()) && existing().paidAmount > 0)
+          ) ||
+          (
+            existing().customerUid == request.auth.uid &&
+            existing().status == 'ACCEPTED' &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'paidAmount', 'paidInstallmentsCount', 'paymentMode', 'paymentStatus', 'mockTransactionId', 'updatedAt'
+            ]) &&
+            isApprovedRole('CUSTOMER') &&
+            incoming().quotedPrice == existing().quotedPrice &&
+            incoming().providerType == existing().providerType &&
+            incoming().status in ['ACCEPTED', 'PAID'] &&
+            incoming().paidAmount is number &&
+            incoming().paidAmount > 0 &&
+            incoming().paidAmount <= existing().quotedPrice + 0.05 &&
+            (!('paidAmount' in existing()) || !(existing().paidAmount is number) || incoming().paidAmount >= existing().paidAmount) &&
+            (incoming().status != 'PAID' || incoming().paidAmount >= existing().quotedPrice - 0.05) &&
+            (
+              !('paidInstallmentsCount' in incoming()) ||
+              (
+                incoming().paidInstallmentsCount is int &&
+                incoming().paidInstallmentsCount >= 0 &&
+                incoming().paidInstallmentsCount <= 3 &&
+                (!('paidInstallmentsCount' in existing()) || !(existing().paidInstallmentsCount is int) || incoming().paidInstallmentsCount >= existing().paidInstallmentsCount)
+              )
+            ) &&
+            (!('paymentMode' in incoming()) || incoming().paymentMode in ['RAZORPAY', 'MOCK']) &&
+            (!('paymentStatus' in incoming()) || incoming().paymentStatus in ['SUCCESS', 'SIMULATED_SUCCESS', 'PENDING', 'FAILED', 'EXPIRED', 'CANCELLED']) &&
+            (!('mockTransactionId' in incoming()) || (incoming().mockTransactionId is string && incoming().mockTransactionId.size() <= 128))
+          ) ||
+          (isAdmin() && isValidQuotation(incoming()))
+        );
+
+      allow delete: if isAdmin() && isValidId(quotationId);
+    }
+
+    match /payments/{paymentId} {
+      allow get: if isSignedIn() && isValidId(paymentId) && (isAdmin() || resource == null || request.auth.uid in existing().participantUids);
+      allow list: if isSignedIn() && (isAdmin() || request.auth.uid in existing().participantUids);
+
+      allow create: if isSignedIn() &&
+        isValidId(paymentId) &&
+        isValidServerTimestamp(incoming().createdAt) &&
+        isValidServerTimestamp(incoming().updatedAt) &&
+        incoming().keys().hasAll(['customerUid', 'customerName', 'providerUid', 'providerName', 'projectId', 'quotationId', 'description', 'amount', 'paymentMethod', 'orderId', 'transactionRef', 'status', 'participantUids', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly([
+          'customerUid', 'customerName', 'providerUid', 'providerName', 'projectId',
+          'quotationId', 'description', 'amount', 'paymentMethod', 'orderId',
+          'transactionRef', 'razorpayOrderId', 'razorpayPaymentId', 'razorpaySignature',
+          'signatureVerified', 'verificationSource', 'paymentMode', 'paymentStatus', 'mockTransactionId',
+          'status', 'installmentPlanId',
+          'installmentIndex', 'participantUids', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidPaymentRecord(incoming()) &&
+        (
+          (
+            incoming().quotationId == 'DIRECT_MATERIAL_ORDER' &&
+            (!('installmentIndex' in incoming()) || incoming().installmentIndex == 0) &&
+            (
+              incoming().status in ['FAILED', 'CANCELLED', 'PENDING'] ||
+              (
+                incoming().status == 'SUCCESS' &&
+                existsAfter(/databases/$(database)/documents/material_orders/$(paymentId)) &&
+                isPaymentMatchingMaterialOrder(getAfter(/databases/$(database)/documents/material_orders/$(paymentId)).data, paymentId, incoming())
+              )
+            ) &&
+            (
+              (
+                incoming().customerUid == request.auth.uid &&
+                (!('signatureVerified' in incoming()) || incoming().signatureVerified == false) &&
+                isValidCustomerPaymentState(incoming()) &&
+                isApprovedRole('CUSTOMER')
+              ) ||
+              isAdmin()
+            )
+          ) ||
+          (
+            incoming().quotationId != 'DIRECT_MATERIAL_ORDER' &&
+            exists(/databases/$(database)/documents/quotations/$(incoming().quotationId)) &&
+            isValidQuotationBackedPayment(incoming(), get(/databases/$(database)/documents/quotations/$(incoming().quotationId)).data, request.auth.uid)
+          )
+        );
+
+      allow update: if isSignedIn() &&
+        isValidId(paymentId) &&
+        incoming().customerUid == existing().customerUid &&
+        incoming().providerUid == existing().providerUid &&
+        incoming().orderId == existing().orderId &&
+        incoming().amount == existing().amount &&
+        incoming().createdAt == existing().createdAt &&
+        isValidServerTimestamp(incoming().updatedAt) &&
+        isValidPaymentRecord(incoming()) &&
+        (
+          (
+            existing().customerUid == request.auth.uid &&
+            existing().status != 'SUCCESS' &&
+            (!('signatureVerified' in incoming()) || incoming().signatureVerified == false) &&
+            isValidCustomerPaymentState(incoming()) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'transactionRef', 'razorpayOrderId', 'razorpayPaymentId',
+              'razorpaySignature', 'signatureVerified', 'verificationSource',
+              'paymentMethod', 'paymentMode', 'paymentStatus', 'mockTransactionId', 'updatedAt'
+            ]) &&
+            isApprovedRole('CUSTOMER')
+          ) ||
+          isAdmin()
+        );
+
+      allow delete: if isAdmin() && isValidId(paymentId);
+    }
+
+    match /material_orders/{orderId} {
+      allow get: if isSignedIn() && isValidId(orderId) && (isAdmin() || resource == null || request.auth.uid in existing().participantUids);
+      allow list: if isSignedIn() && (isAdmin() || request.auth.uid in existing().participantUids);
+
+      allow create: if isSignedIn() &&
+        isValidId(orderId) &&
+        incoming().paymentStatus in ['SUCCESS', 'SIMULATED_SUCCESS'] &&
+        incoming().orderStatus == 'PAYMENT_CONFIRMED' &&
+        incoming().paymentId == orderId &&
+        isValidServerTimestamp(incoming().createdAt) &&
+        isValidServerTimestamp(incoming().updatedAt) &&
+        incoming().keys().hasAll([
+          'orderNumber', 'customerUid', 'customerName', 'supplierUid', 'supplierName',
+          'deliveryAddress', 'items', 'subtotal', 'gstAmount', 'totalAmount',
+          'paymentId', 'transactionRef', 'paymentStatus', 'orderStatus',
+          'statusHistory', 'participantUids', 'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'orderNumber', 'customerUid', 'customerName', 'supplierUid', 'supplierName',
+          'projectId', 'projectName', 'deliveryAddress', 'notes', 'items',
+          'subtotal', 'bulkDiscountAmount', 'deliveryCharge', 'gstAmount', 'totalAmount',
+          'paymentId', 'transactionRef', 'razorpayOrderId', 'razorpayPaymentId', 'razorpaySignature',
+          'paymentMode', 'mockTransactionId',
+          'paymentStatus', 'orderStatus', 'estimatedDeliveryDate', 'deliveryPartner',
+          'trackingId', 'dispatchRemarks', 'statusHistory', 'participantUids',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidMaterialOrder(incoming()) &&
+        existsAfter(/databases/$(database)/documents/payments/$(orderId)) &&
+        isOrderPaymentAfterValid(getAfter(/databases/$(database)/documents/payments/$(orderId)).data, orderId, incoming()) &&
+        ((incoming().customerUid == request.auth.uid && isApprovedRole('CUSTOMER')) || isAdmin());
+
+      allow update: if isSignedIn() &&
+        isValidId(orderId) &&
+        isValidMaterialOrder(incoming()) &&
+        incoming().customerUid == existing().customerUid &&
+        incoming().supplierUid == existing().supplierUid &&
+        incoming().orderNumber == existing().orderNumber &&
+        incoming().items == existing().items &&
+        incoming().subtotal == existing().subtotal &&
+        incoming().gstAmount == existing().gstAmount &&
+        incoming().totalAmount == existing().totalAmount &&
+        incoming().paymentId == existing().paymentId &&
+        incoming().transactionRef == existing().transactionRef &&
+        incoming().paymentStatus == existing().paymentStatus &&
+        incoming().createdAt == existing().createdAt &&
+        isValidServerTimestamp(incoming().updatedAt) &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'orderStatus', 'estimatedDeliveryDate', 'deliveryPartner',
+          'trackingId', 'dispatchRemarks', 'statusHistory', 'updatedAt'
+        ]) &&
+        (
+          isAdmin() ||
+          (isApprovedRole('SUPPLIER') && existing().supplierUid == request.auth.uid)
+        );
+
+      allow delete: if isAdmin() && isValidId(orderId);
+    }
+
+    match /delivery_addresses/{addressId} {
+      allow get: if isSignedIn() && isValidId(addressId) && (isAdmin() || resource == null || existing().userUid == request.auth.uid);
+      allow list: if isSignedIn() && (isAdmin() || existing().userUid == request.auth.uid);
+
+      allow create: if isSignedIn() &&
+        isValidId(addressId) &&
+        isValidDeliveryAddress(incoming()) &&
+        incoming().keys().hasAll([
+          'userUid', 'name', 'mobileNumber', 'houseBuilding', 'street',
+          'city', 'state', 'pinCode', 'country', 'isDefault', 'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'userUid', 'name', 'mobileNumber', 'houseBuilding', 'street',
+          'city', 'state', 'pinCode', 'country', 'isDefault', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidServerTimestamp(incoming().createdAt) &&
+        isValidServerTimestamp(incoming().updatedAt) &&
+        (isAdmin() || incoming().userUid == request.auth.uid);
+
+      allow update: if isSignedIn() &&
+        isValidId(addressId) &&
+        isValidDeliveryAddress(incoming()) &&
+        incoming().userUid == existing().userUid &&
+        incoming().createdAt == existing().createdAt &&
+        isValidServerTimestamp(incoming().updatedAt) &&
+        (isAdmin() || existing().userUid == request.auth.uid);
+
+      allow delete: if isSignedIn() && isValidId(addressId) && (isAdmin() || existing().userUid == request.auth.uid);
+    }
+
+    match /portfolio_projects/{projectId} {
+      allow get: if isSignedIn() && isValidId(projectId);
+      allow list: if isSignedIn();
+
+      allow create: if isSignedIn() &&
+        isValidId(projectId) &&
+        isValidPortfolioProject(incoming()) &&
+        incoming().keys().hasAll([
+          'providerUid', 'providerType', 'projectName', 'location',
+          'description', 'completionDate', 'projectType', 'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'providerUid', 'providerType', 'projectName', 'location',
+          'description', 'completionDate', 'projectType', 'images', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidServerTimestamp(incoming().createdAt) &&
+        isValidServerTimestamp(incoming().updatedAt) &&
+        (
+          isAdmin() ||
+          (
+            isApprovedUser() &&
+            incoming().providerUid == request.auth.uid &&
+            get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in ['DESIGNER', 'CONTRACTOR'] &&
+            incoming().providerType == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role
+          )
+        );
+
+      allow update: if isSignedIn() &&
+        isValidId(projectId) &&
+        isValidPortfolioProject(incoming()) &&
+        incoming().providerUid == existing().providerUid &&
+        incoming().providerType == existing().providerType &&
+        incoming().createdAt == existing().createdAt &&
+        isValidServerTimestamp(incoming().updatedAt) &&
+        (
+          isAdmin() ||
+          (
+            isApprovedUser() &&
+            existing().providerUid == request.auth.uid &&
+            get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in ['DESIGNER', 'CONTRACTOR']
+          )
+        );
+
+      allow delete: if isSignedIn() && isValidId(projectId) && (
+        isAdmin() ||
+        (
+          isApprovedUser() &&
+          existing().providerUid == request.auth.uid &&
+          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in ['DESIGNER', 'CONTRACTOR']
+        )
+      );
+    }
+
+    match /reviews/{reviewId} {
+      allow get: if isSignedIn() && isValidId(reviewId);
+      allow list: if isSignedIn();
+
+      allow create: if isSignedIn() &&
+        isValidId(reviewId) &&
+        isValidProviderReview(incoming()) &&
+        reviewId == (incoming().customerUid + '_' + incoming().projectId) &&
+        !exists(/databases/$(database)/documents/reviews/$(reviewId)) &&
+        incoming().keys().hasAll([
+          'providerUid', 'providerType', 'customerUid', 'customerName',
+          'projectId', 'projectName', 'rating', 'reviewDate', 'moderatedHidden',
+          'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'providerUid', 'providerType', 'customerUid', 'customerName',
+          'projectId', 'projectName', 'rating', 'comment', 'reviewDate',
+          'moderatedHidden', 'moderationReason', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidServerTimestamp(incoming().createdAt) &&
+        isValidServerTimestamp(incoming().updatedAt) &&
+        exists(/databases/$(database)/documents/projects/$(incoming().projectId)) &&
+        get(/databases/$(database)/documents/projects/$(incoming().projectId)).data.customerUid == incoming().customerUid &&
+        get(/databases/$(database)/documents/projects/$(incoming().projectId)).data.status == 'COMPLETED' &&
+        (
+          (incoming().providerType == 'DESIGNER' &&
+            'selectedDesignerUid' in get(/databases/$(database)/documents/projects/$(incoming().projectId)).data &&
+            get(/databases/$(database)/documents/projects/$(incoming().projectId)).data.selectedDesignerUid == incoming().providerUid) ||
+          (incoming().providerType == 'CONTRACTOR' &&
+            'selectedContractorUid' in get(/databases/$(database)/documents/projects/$(incoming().projectId)).data &&
+            get(/databases/$(database)/documents/projects/$(incoming().projectId)).data.selectedContractorUid == incoming().providerUid)
+        ) &&
+        (
+          isAdmin() ||
+          (isApprovedRole('CUSTOMER') && incoming().customerUid == request.auth.uid && incoming().moderatedHidden == false)
+        );
+
+      allow update: if isAdmin() &&
+        isValidId(reviewId) &&
+        isValidProviderReview(incoming()) &&
+        incoming().providerUid == existing().providerUid &&
+        incoming().customerUid == existing().customerUid &&
+        incoming().projectId == existing().projectId &&
+        incoming().createdAt == existing().createdAt &&
+        isValidServerTimestamp(incoming().updatedAt) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['moderatedHidden', 'moderationReason', 'updatedAt']);
+
+      allow delete: if isAdmin() && isValidId(reviewId);
+    }
+
+    match /complaints/{complaintId} {
+      allow get: if isSignedIn() && isValidId(complaintId) && (isAdmin() || resource == null || request.auth.uid in existing().participantUids);
+      allow list: if isSignedIn() && (isAdmin() || request.auth.uid in existing().participantUids);
+
+      allow create: if isSignedIn() &&
+        isValidId(complaintId) &&
+        isValidComplaintRecord(incoming()) &&
+        incoming().keys().hasAll([
+          'customerUid', 'customerName', 'targetUid', 'targetName',
+          'targetRole', 'subject', 'description', 'status',
+          'participantUids', 'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'customerUid', 'customerName', 'targetUid', 'targetName',
+          'targetRole', 'orderId', 'projectId', 'subject', 'description',
+          'status', 'providerResponse', 'adminNote', 'participantUids',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidServerTimestamp(incoming().createdAt) &&
+        isValidServerTimestamp(incoming().updatedAt) &&
+        (
+          isAdmin() ||
+          (isApprovedRole('CUSTOMER') && incoming().customerUid == request.auth.uid && incoming().status == 'OPEN')
+        );
+
+      allow update: if isSignedIn() &&
+        isValidId(complaintId) &&
+        isValidComplaintRecord(incoming()) &&
+        incoming().customerUid == existing().customerUid &&
+        incoming().targetUid == existing().targetUid &&
+        incoming().targetRole == existing().targetRole &&
+        incoming().createdAt == existing().createdAt &&
+        isValidServerTimestamp(incoming().updatedAt) &&
+        (
+          isAdmin() ||
+          (
+            isApprovedUser() &&
+            existing().targetUid == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'providerResponse', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isAdmin() && isValidId(complaintId);
+    }
+
+    match /conversations/{conversationId} {
+      allow get: if isSignedIn() && isValidId(conversationId) && (isAdmin() || resource == null || request.auth.uid in existing().participantUids);
+      allow list: if isSignedIn() && (isAdmin() || request.auth.uid in existing().participantUids);
+
+      allow create: if isSignedIn() &&
+        isValidId(conversationId) &&
+        isValidConversationThread(incoming()) &&
+        incoming().keys().hasAll([
+          'customerUid', 'customerName', 'professionalUid', 'professionalName',
+          'professionalRole', 'participantUids', 'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'customerUid', 'customerName', 'professionalUid', 'professionalName',
+          'professionalRole', 'relatedProjectId', 'relatedInquiryId', 'lastMessage',
+          'lastSenderUid', 'unreadByCustomer', 'unreadByProfessional',
+          'participantUids', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidServerTimestamp(incoming().createdAt) &&
+        isValidServerTimestamp(incoming().updatedAt) &&
+        (
+          isAdmin() ||
+          (isApprovedUser() && request.auth.uid in incoming().participantUids)
+        );
+
+      allow update: if isSignedIn() &&
+        isValidId(conversationId) &&
+        isValidConversationThread(incoming()) &&
+        incoming().customerUid == existing().customerUid &&
+        incoming().professionalUid == existing().professionalUid &&
+        incoming().professionalRole == existing().professionalRole &&
+        incoming().createdAt == existing().createdAt &&
+        isValidServerTimestamp(incoming().updatedAt) &&
+        (
+          isAdmin() ||
+          (
+            isApprovedUser() &&
+            request.auth.uid in existing().participantUids &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'relatedProjectId', 'relatedInquiryId', 'lastMessage', 'lastSenderUid',
+              'unreadByCustomer', 'unreadByProfessional', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isAdmin() && isValidId(conversationId);
+
+      match /messages/{messageId} {
+        allow get: if isSignedIn() && isValidId(conversationId) && isValidId(messageId) && (isAdmin() || resource == null || request.auth.uid in existing().participantUids);
+        allow list: if isSignedIn() && (isAdmin() || request.auth.uid in existing().participantUids);
+
+        allow create: if isSignedIn() &&
+          isValidId(conversationId) &&
+          isValidId(messageId) &&
+          isValidChatMessageRecord(incoming()) &&
+          incoming().conversationId == conversationId &&
+          incoming().keys().hasAll([
+            'conversationId', 'senderUid', 'senderName', 'senderRole',
+            'text', 'messageType', 'readByCustomer', 'readByProfessional',
+            'participantUids', 'createdAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'conversationId', 'senderUid', 'senderName', 'senderRole',
+            'text', 'messageType', 'relatedProjectId', 'relatedInquiryId',
+            'readByCustomer', 'readByProfessional', 'participantUids', 'createdAt'
+          ]) &&
+          isValidServerTimestamp(incoming().createdAt) &&
+          (
+            isAdmin() ||
+            (
+              isApprovedUser() &&
+              incoming().senderUid == request.auth.uid &&
+              request.auth.uid in incoming().participantUids &&
+              (
+                (exists(/databases/$(database)/documents/conversations/$(conversationId)) &&
+                  request.auth.uid in get(/databases/$(database)/documents/conversations/$(conversationId)).data.participantUids) ||
+                (existsAfter(/databases/$(database)/documents/conversations/$(conversationId)) &&
+                  request.auth.uid in getAfter(/databases/$(database)/documents/conversations/$(conversationId)).data.participantUids)
+              )
+            )
+          );
+
+        allow update: if isSignedIn() &&
+          isValidId(conversationId) &&
+          isValidId(messageId) &&
+          isValidChatMessageRecord(incoming()) &&
+          incoming().conversationId == existing().conversationId &&
+          incoming().senderUid == existing().senderUid &&
+          incoming().text == existing().text &&
+          incoming().createdAt == existing().createdAt &&
+          (
+            isAdmin() ||
+            (
+              isApprovedUser() &&
+              request.auth.uid in existing().participantUids &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['readByCustomer', 'readByProfessional'])
+            )
+          );
+
+        allow delete: if isAdmin() && isValidId(conversationId) && isValidId(messageId);
+      }
+    }
+
+    match /settlements/{settlementId} {
+      allow get: if isSignedIn() && isValidId(settlementId) && (isAdmin() || resource == null || existing().supplierUid == request.auth.uid);
+      allow list: if isSignedIn() && (isAdmin() || existing().supplierUid == request.auth.uid);
+
+      allow create: if isSignedIn() &&
+        isValidId(settlementId) &&
+        settlementId == incoming().orderId &&
+        incoming().settlementStatus == 'PENDING' &&
+        isValidServerTimestamp(incoming().createdAt) &&
+        isValidServerTimestamp(incoming().updatedAt) &&
+        incoming().keys().hasAll([
+          'supplierUid', 'supplierName', 'orderId', 'paymentId',
+          'orderAmount', 'platformCommission', 'supplierPayableAmount',
+          'settlementStatus', 'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'supplierUid', 'supplierName', 'orderId', 'paymentId', 'razorpayPaymentId',
+          'orderAmount', 'platformCommission', 'supplierPayableAmount',
+          'settlementStatus', 'settlementDate', 'settlementReferenceId',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidSettlementRecord(incoming()) &&
+        existsAfter(/databases/$(database)/documents/payments/$(incoming().orderId)) &&
+        (
+          (isApprovedRole('CUSTOMER') && isSettlementPaymentAfterValid(getAfter(/databases/$(database)/documents/payments/$(incoming().orderId)).data, request.auth.uid, true)) ||
+          (isAdmin() && isSettlementPaymentAfterValid(getAfter(/databases/$(database)/documents/payments/$(incoming().orderId)).data, request.auth.uid, false))
+        );
+
+      allow update: if isAdmin() &&
+        isValidId(settlementId) &&
+        isValidSettlementRecord(incoming()) &&
+        incoming().supplierUid == existing().supplierUid &&
+        incoming().orderId == existing().orderId &&
+        incoming().paymentId == existing().paymentId &&
+        incoming().orderAmount == existing().orderAmount &&
+        incoming().createdAt == existing().createdAt &&
+        isValidServerTimestamp(incoming().updatedAt) &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'settlementStatus', 'settlementDate', 'settlementReferenceId', 'updatedAt'
+        ]) &&
+        (
+          incoming().settlementStatus != 'SETTLED' ||
+          (
+            exists(/databases/$(database)/documents/payments/$(existing().orderId)) &&
+            get(/databases/$(database)/documents/payments/$(existing().orderId)).data.status == 'SUCCESS' &&
+            'settlementReferenceId' in incoming() &&
+            incoming().settlementReferenceId.size() >= 3 &&
+            'settlementDate' in incoming() &&
+            incoming().settlementDate.size() >= 4
+          )
+        );
+
+      allow delete: if isAdmin() && isValidId(settlementId);
+    }
+
+    match /notifications/{notificationId} {
+      allow get: if isSignedIn() && isValidId(notificationId) && (isAdmin() || resource == null || existing().recipientUid == request.auth.uid);
+      allow list: if isSignedIn() && (isAdmin() || existing().recipientUid == request.auth.uid);
+
+      allow create: if isSignedIn() &&
+        isValidId(notificationId) &&
+        isValidNotification(incoming()) &&
+        incoming().keys().hasAll(['recipientUid', 'title', 'body', 'category', 'read', 'createdAt']) &&
+        incoming().keys().hasOnly(['recipientUid', 'title', 'body', 'category', 'targetId', 'read', 'createdAt']) &&
+        incoming().read == false &&
+        isValidServerTimestamp(incoming().createdAt) &&
+        (isAdmin() || isApprovedUser());
+
+      allow update: if isSignedIn() &&
+        isValidId(notificationId) &&
+        isValidNotification(incoming()) &&
+        existing().recipientUid == request.auth.uid &&
+        incoming().recipientUid == existing().recipientUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['read']);
+
+      allow delete: if isSignedIn() && isValidId(notificationId) && (isAdmin() || existing().recipientUid == request.auth.uid);
+    }
+
+    match /support_tickets/{ticketId} {
+      allow get: if isSignedIn() && isValidId(ticketId) && (isAdmin() || resource == null || existing().userUid == request.auth.uid);
+      allow list: if isSignedIn() && (isAdmin() || existing().userUid == request.auth.uid);
+
+      allow create: if isSignedIn() &&
+        isValidId(ticketId) &&
+        isValidSupportTicket(incoming()) &&
+        incoming().keys().hasAll(['userUid', 'userName', 'userRole', 'subject', 'category', 'message', 'status', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userUid', 'userName', 'userRole', 'subject', 'category', 'message', 'status', 'adminReply', 'createdAt', 'updatedAt']) &&
+        isValidServerTimestamp(incoming().createdAt) &&
+        isValidServerTimestamp(incoming().updatedAt) &&
+        (isAdmin() || (incoming().userUid == request.auth.uid && incoming().status == 'OPEN'));
+
+      allow update: if isAdmin() &&
+        isValidId(ticketId) &&
+        isValidSupportTicket(incoming()) &&
+        incoming().userUid == existing().userUid &&
+        incoming().createdAt == existing().createdAt &&
+        isValidServerTimestamp(incoming().updatedAt) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminReply', 'updatedAt']);
+
+      allow delete: if isAdmin() && isValidId(ticketId);
+    }
+
+    match /installment_plans/{planId} {
+      allow get: if isSignedIn() && isValidId(planId) && (isAdmin() || resource == null || request.auth.uid in existing().participantUids);
+      allow list: if isSignedIn() && (isAdmin() || request.auth.uid in existing().participantUids);
+
+      allow create: if isSignedIn() &&
+        isValidId(planId) &&
+        isValidInstallmentPlan(incoming()) &&
+        planId == incoming().quotationId &&
+        incoming().keys().hasAll([
+          'quotationId', 'projectId', 'customerUid', 'customerName',
+          'contractorUid', 'contractorName', 'providerType', 'totalAmount',
+          'paidAmount', 'installmentCount', 'paidInstallmentsCount',
+          'installments', 'participantUids', 'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'quotationId', 'projectId', 'projectName', 'customerUid', 'customerName',
+          'contractorUid', 'contractorName', 'providerType', 'totalAmount',
+          'paidAmount', 'installmentCount', 'paidInstallmentsCount',
+          'paymentMode', 'paymentStatus', 'mockTransactionId',
+          'installments', 'participantUids', 'createdAt', 'updatedAt'
+        ]) &&
+        incoming().paidAmount == 0 &&
+        incoming().paidInstallmentsCount == 0 &&
+        isValidServerTimestamp(incoming().createdAt) &&
+        isValidServerTimestamp(incoming().updatedAt) &&
+        exists(/databases/$(database)/documents/quotations/$(incoming().quotationId)) &&
+        get(/databases/$(database)/documents/quotations/$(incoming().quotationId)).data.providerType == 'CONTRACTOR' &&
+        get(/databases/$(database)/documents/quotations/$(incoming().quotationId)).data.status == 'ACCEPTED' &&
+        get(/databases/$(database)/documents/quotations/$(incoming().quotationId)).data.customerUid == incoming().customerUid &&
+        get(/databases/$(database)/documents/quotations/$(incoming().quotationId)).data.providerUid == incoming().contractorUid &&
+        incoming().totalAmount is number && incoming().totalAmount > 0 &&
+        incoming().totalAmount >= get(/databases/$(database)/documents/quotations/$(incoming().quotationId)).data.quotedPrice - 0.05 &&
+        incoming().totalAmount <= get(/databases/$(database)/documents/quotations/$(incoming().quotationId)).data.quotedPrice + 0.05 &&
+        (
+          isAdmin() ||
+          (isApprovedRole('CUSTOMER') && incoming().customerUid == request.auth.uid)
+        );
+
+      allow update: if isSignedIn() &&
+        isValidId(planId) &&
+        incoming().quotationId == existing().quotationId &&
+        incoming().totalAmount == existing().totalAmount &&
+        incoming().installmentCount == existing().installmentCount &&
+        incoming().createdAt == existing().createdAt &&
+        isValidServerTimestamp(incoming().updatedAt) &&
+        incoming().paidAmount is number && incoming().paidAmount >= existing().paidAmount && incoming().paidAmount <= existing().totalAmount + 0.05 &&
+        incoming().paidInstallmentsCount is int && incoming().paidInstallmentsCount >= existing().paidInstallmentsCount && incoming().paidInstallmentsCount <= existing().installmentCount &&
+        isSequentialInstallmentList(incoming().installments, existing().installmentCount) &&
+        (!('paymentMode' in incoming()) || incoming().paymentMode in ['RAZORPAY', 'MOCK']) &&
+        (!('paymentStatus' in incoming()) || incoming().paymentStatus in ['SUCCESS', 'SIMULATED_SUCCESS', 'PENDING', 'FAILED', 'EXPIRED', 'CANCELLED']) &&
+        (!('mockTransactionId' in incoming()) || (incoming().mockTransactionId is string && incoming().mockTransactionId.size() <= 128)) &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'paidAmount', 'paidInstallmentsCount', 'paymentMode', 'paymentStatus', 'mockTransactionId', 'installments', 'updatedAt'
+        ]) &&
+        (
+          (
+            existing().customerUid == request.auth.uid &&
+            isApprovedRole('CUSTOMER') &&
+            (
+              (
+                incoming().paidInstallmentsCount == existing().paidInstallmentsCount &&
+                incoming().paidAmount == existing().paidAmount &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['installments', 'updatedAt']) &&
+                (existing().installments[0].status == incoming().installments[0].status || (existing().installments[0].status != 'PAID' && incoming().installments[0].status == 'FAILED')) &&
+                (existing().installmentCount < 2 || existing().installments[1].status == incoming().installments[1].status || (existing().installments[1].status != 'PAID' && incoming().installments[1].status == 'FAILED')) &&
+                (existing().installmentCount < 3 || existing().installments[2].status == incoming().installments[2].status || (existing().installments[2].status != 'PAID' && incoming().installments[2].status == 'FAILED'))
+              ) ||
+              (
+                existing().paidInstallmentsCount < existing().installmentCount &&
+                incoming().paidInstallmentsCount == existing().paidInstallmentsCount + 1 &&
+                incoming().installments[existing().paidInstallmentsCount].status == 'PAID' &&
+                incoming().paidAmount >= existing().paidAmount + existing().installments[existing().paidInstallmentsCount].amount - 0.05 &&
+                (existing().installments[0].status != 'PAID' || incoming().installments[0].status == 'PAID') &&
+                (existing().installmentCount < 2 || existing().installments[1].status != 'PAID' || incoming().installments[1].status == 'PAID') &&
+                (existing().installmentCount < 3 || existing().installments[2].status != 'PAID' || incoming().installments[2].status == 'PAID')
+              )
+            )
+          ) ||
+          (
+            isAdmin() &&
+            incoming().paidInstallmentsCount <= existing().paidInstallmentsCount + 1 &&
+            (existing().installments[0].status != 'PAID' || incoming().installments[0].status == 'PAID') &&
+            (existing().installmentCount < 2 || existing().installments[1].status != 'PAID' || incoming().installments[1].status == 'PAID') &&
+            (existing().installmentCount < 3 || existing().installments[2].status != 'PAID' || incoming().installments[2].status == 'PAID')
+          )
+        );
+
+      allow delete: if isAdmin() && isValidId(planId);
+    }
+
+    match /pending_checkouts/{checkoutId} {
+      allow get: if isSignedIn() && isValidId(checkoutId) && (isAdmin() || resource == null || request.auth.uid in existing().participantUids);
+      allow list: if isSignedIn() && (isAdmin() || request.auth.uid in existing().participantUids);
+
+      allow create: if isSignedIn() &&
+        isValidId(checkoutId) &&
+        isValidPendingCheckout(incoming()) &&
+        incoming().orderId == checkoutId &&
+        incoming().status == 'PENDING' &&
+        incoming().keys().hasAll([
+          'checkoutType', 'orderId', 'orderNumber', 'customerUid', 'customerName',
+          'payeeUid', 'payeeName', 'totalAmount', 'liveApiBacked', 'status',
+          'participantUids', 'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'checkoutType', 'orderId', 'orderNumber', 'customerUid', 'customerName',
+          'payeeUid', 'payeeName', 'projectId', 'projectName', 'quotationId',
+          'installmentPlanId', 'installmentIndex', 'installmentTitle', 'deliveryAddress', 'notes',
+          'lines', 'subtotal', 'bulkDiscountAmount', 'deliveryCharge', 'gstAmount', 'totalAmount',
+          'razorpayOrderId', 'razorpayPaymentId', 'razorpaySignature',
+          'razorpayPaymentLinkId', 'razorpayQrId', 'razorpayQrImageUrl',
+          'paymentLinkUrl', 'qrPayload', 'liveApiBacked', 'status',
+          'failureReason', 'transactionRef', 'paymentMode', 'paymentStatus', 'mockTransactionId',
+          'participantUids', 'expiresAtEpochMs',
+          'createdAt', 'updatedAt'
+        ]) &&
+        (
+          incoming().checkoutType != 'INSTALLMENT' ||
+          (
+            'quotationId' in incoming() &&
+            incoming().quotationId != '' &&
+            exists(/databases/$(database)/documents/quotations/$(incoming().quotationId)) &&
+            get(/databases/$(database)/documents/quotations/$(incoming().quotationId)).data.providerType == 'CONTRACTOR'
+          )
+        ) &&
+        isValidServerTimestamp(incoming().createdAt) &&
+        isValidServerTimestamp(incoming().updatedAt) &&
+        (
+          (
+            incoming().customerUid == request.auth.uid &&
+            (!('paymentMode' in incoming()) || incoming().paymentMode == 'RAZORPAY') &&
+            (!('paymentStatus' in incoming()) || incoming().paymentStatus in ['PENDING', 'FAILED', 'CANCELLED', 'EXPIRED']) &&
+            isApprovedRole('CUSTOMER')
+          ) ||
+          isAdmin()
+        );
+
+      allow update: if isSignedIn() &&
+        isValidId(checkoutId) &&
+        incoming().status in ['PENDING', 'PAID', 'FAILED', 'EXPIRED', 'CANCELLED'] &&
+        (!('failureReason' in incoming()) || (incoming().failureReason is string && incoming().failureReason.size() <= 300)) &&
+        (!('transactionRef' in incoming()) || (incoming().transactionRef is string && incoming().transactionRef.size() <= 128)) &&
+        (!('paymentMode' in incoming()) || incoming().paymentMode in ['RAZORPAY', 'MOCK']) &&
+        (!('paymentStatus' in incoming()) || incoming().paymentStatus in ['SUCCESS', 'SIMULATED_SUCCESS', 'PENDING', 'FAILED', 'EXPIRED', 'CANCELLED']) &&
+        (!('mockTransactionId' in incoming()) || (incoming().mockTransactionId is string && incoming().mockTransactionId.size() <= 128)) &&
+        (!('razorpayOrderId' in incoming()) || (incoming().razorpayOrderId is string && incoming().razorpayOrderId.size() <= 128)) &&
+        (!('razorpayPaymentId' in incoming()) || (incoming().razorpayPaymentId is string && incoming().razorpayPaymentId.size() <= 128)) &&
+        (!('razorpaySignature' in incoming()) || (incoming().razorpaySignature is string && incoming().razorpaySignature.size() <= 256)) &&
+        (!('paymentLinkUrl' in incoming()) || (incoming().paymentLinkUrl is string && incoming().paymentLinkUrl.size() <= 500)) &&
+        (!('qrPayload' in incoming()) || (incoming().qrPayload is string && incoming().qrPayload.size() <= 1000)) &&
+        (!('liveApiBacked' in incoming()) || incoming().liveApiBacked is bool) &&
+        isValidServerTimestamp(incoming().updatedAt) &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'transactionRef', 'paymentMode', 'paymentStatus', 'mockTransactionId',
+          'razorpayOrderId', 'razorpayPaymentId', 'razorpaySignature',
+          'paymentLinkUrl', 'qrPayload', 'liveApiBacked', 'failureReason', 'updatedAt'
+        ]) &&
+        (
+          (
+            existing().customerUid == request.auth.uid &&
+            existing().status != 'PAID' &&
+            (
+              (
+                incoming().status in ['PENDING', 'FAILED', 'CANCELLED', 'EXPIRED'] &&
+                (!('paymentMode' in incoming()) || incoming().paymentMode == 'RAZORPAY') &&
+                (!('paymentStatus' in incoming()) || incoming().paymentStatus in ['PENDING', 'FAILED', 'CANCELLED', 'EXPIRED']) &&
+                (
+                  !incoming().diff(existing()).affectedKeys().hasAny(['liveApiBacked', 'paymentLinkUrl', 'qrPayload']) ||
+                  (existing().status == 'PENDING' && incoming().status == 'PENDING')
+                ) &&
+                isApprovedRole('CUSTOMER')
+              ) ||
+              (
+                incoming().status == 'PAID' &&
+                !incoming().diff(existing()).affectedKeys().hasAny(['liveApiBacked', 'paymentLinkUrl', 'qrPayload']) &&
+                (!('paymentMode' in incoming()) || incoming().paymentMode in ['RAZORPAY', 'MOCK']) &&
+                (!('paymentStatus' in incoming()) || incoming().paymentStatus in ['SUCCESS', 'SIMULATED_SUCCESS']) &&
+                isApprovedRole('CUSTOMER') &&
+                existsAfter(/databases/$(database)/documents/payments/$(checkoutId)) &&
+                isPendingCheckoutPaidAfterValid(getAfter(/databases/$(database)/documents/payments/$(checkoutId)).data, request.auth.uid)
+              )
+            )
+          ) ||
+          isAdmin()
+        );
+
+      allow delete: if isSignedIn() && isValidId(checkoutId) && (isAdmin() || existing().customerUid == request.auth.uid);
+    }
+  }
+}

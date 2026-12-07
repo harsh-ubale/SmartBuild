@@ -1,0 +1,665 @@
+{
+  "entities": {
+    "UserAccount": {
+      "title": "UserAccount",
+      "description": "SmartBuild user account with role and admin-controlled access status",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "fullName": { "type": "string" },
+        "email": { "type": "string", "format": "email" },
+        "phone": { "type": "string" },
+        "address": { "type": "string" },
+        "photoUrl": { "type": "string" },
+        "role": { "type": "string", "enum": ["CUSTOMER", "DESIGNER", "CONTRACTOR", "SUPPLIER", "ADMIN"] },
+        "accessStatus": { "type": "string", "enum": ["PENDING", "APPROVED", "ACTION_REQUIRED", "REJECTED", "SUSPENDED"] },
+        "businessName": { "type": "string" },
+        "gstin": { "type": "string" },
+        "businessEmail": { "type": "string", "format": "email" },
+        "businessAddress": { "type": "string" },
+        "mobileVerified": { "type": "boolean" },
+        "specialization": { "type": "string" },
+        "location": { "type": "string" },
+        "experienceYears": { "type": "integer" },
+        "startingPrice": { "type": "number" },
+        "bio": { "type": "string" },
+        "adminNote": { "type": "string" },
+        "rejectionReason": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()" }
+      },
+      "required": ["uid", "fullName", "email", "role", "accessStatus", "createdAt", "updatedAt"]
+    },
+    "BusinessDocument": {
+      "title": "BusinessDocument",
+      "description": "Uploaded PDF, JPG, or PNG verification document for a business registration",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string" },
+        "docType": { "type": "string", "enum": ["GST_CERTIFICATE", "BUSINESS_LICENSE", "OWNER_ID_PROOF", "ROLE_SPECIFIC_DOC"] },
+        "label": { "type": "string" },
+        "fileName": { "type": "string" },
+        "mimeType": { "type": "string", "enum": ["application/pdf", "image/jpeg", "image/png"] },
+        "fileSizeBytes": { "type": "integer" },
+        "contentBase64": { "type": "string" },
+        "verificationStatus": { "type": "string", "enum": ["SUBMITTED", "VERIFIED", "CORRECTION_NEEDED"] },
+        "adminRemarks": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "docType", "label", "fileName", "mimeType", "fileSizeBytes", "contentBase64", "verificationStatus", "createdAt", "updatedAt"]
+    },
+    "GstinRegistryEntry": {
+      "title": "GstinRegistryEntry",
+      "description": "Unique GSTIN registry lock preventing duplicate business registrations with the same GSTIN",
+      "type": "object",
+      "properties": {
+        "gstin": { "type": "string" },
+        "ownerUid": { "type": "string" },
+        "businessName": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["gstin", "ownerUid", "businessName", "createdAt", "updatedAt"]
+    },
+    "ProviderListing": {
+      "title": "ProviderListing",
+      "description": "Public verified directory entry for Designers, Construction Companies, and Material Suppliers",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string" },
+        "providerType": { "type": "string", "enum": ["DESIGNER", "CONTRACTOR", "SUPPLIER"] },
+        "name": { "type": "string" },
+        "location": { "type": "string" },
+        "specialization": { "type": "string" },
+        "services": { "type": "array" },
+        "experienceYears": { "type": "integer" },
+        "startingPrice": { "type": "number" },
+        "rating": { "type": "number" },
+        "reviewCount": { "type": "integer" },
+        "completedProjects": { "type": "integer" },
+        "ongoingProjects": { "type": "integer" },
+        "bio": { "type": "string" },
+        "companyLogo": { "type": "string" },
+        "businessAddress": { "type": "string" },
+        "contactPhone": { "type": "string" },
+        "contactEmail": { "type": "string" },
+        "showContactPublicly": { "type": "boolean" },
+        "portfolioImages": { "type": "array" },
+        "deliveryCharge": { "type": "number" },
+        "freeDeliveryAbove": { "type": "number" },
+        "dispatchAddress": { "type": "string" },
+        "verified": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "providerType", "name", "location", "verified", "createdAt", "updatedAt"]
+    },
+    "MaterialItem": {
+      "title": "MaterialItem",
+      "description": "Building material catalog item offered by a verified supplier",
+      "type": "object",
+      "properties": {
+        "supplierUid": { "type": "string" },
+        "supplierName": { "type": "string" },
+        "supplierLocation": { "type": "string" },
+        "category": { "type": "string" },
+        "productName": { "type": "string" },
+        "price": { "type": "number" },
+        "unit": { "type": "string" },
+        "stockQuantity": { "type": "integer" },
+        "minStockLevel": { "type": "integer" },
+        "minOrderQuantity": { "type": "integer" },
+        "maxOrderQuantity": { "type": "integer" },
+        "bulkMinQuantity": { "type": "integer" },
+        "bulkDiscountPercent": { "type": "number" },
+        "available": { "type": "boolean" },
+        "specifications": { "type": "string" },
+        "imageUrl": { "type": "string" },
+        "imageStoragePath": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["supplierUid", "supplierName", "category", "productName", "price", "unit", "available", "createdAt", "updatedAt"]
+    },
+    "ConstructionProject": {
+      "title": "ConstructionProject",
+      "description": "Customer home construction project with assigned designer/contractor participants",
+      "type": "object",
+      "properties": {
+        "customerUid": { "type": "string" },
+        "customerName": { "type": "string" },
+        "name": { "type": "string" },
+        "location": { "type": "string" },
+        "plotArea": { "type": "number" },
+        "areaUnit": { "type": "string", "enum": ["SQ_FT", "SQ_M"] },
+        "propertyType": { "type": "string", "enum": ["INDEPENDENT_HOUSE", "VILLA", "APARTMENT", "DUPLEX", "COMMERCIAL"] },
+        "floors": { "type": "integer" },
+        "budget": { "type": "number" },
+        "preferredStyle": { "type": "string" },
+        "expectedStartDate": { "type": "string" },
+        "additionalRequirements": { "type": "string" },
+        "referenceImageUri": { "type": "string" },
+        "status": { "type": "string" },
+        "progressPercent": { "type": "integer" },
+        "selectedDesignerUid": { "type": "string" },
+        "selectedDesignerName": { "type": "string" },
+        "selectedContractorUid": { "type": "string" },
+        "selectedContractorName": { "type": "string" },
+        "participantUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["customerUid", "customerName", "name", "location", "plotArea", "areaUnit", "propertyType", "floors", "budget", "status", "progressPercent", "participantUids", "createdAt", "updatedAt"]
+    },
+    "TimelineEvent": {
+      "title": "TimelineEvent",
+      "description": "Chronological milestone event inside a project",
+      "type": "object",
+      "properties": {
+        "projectId": { "type": "string" },
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "actorUid": { "type": "string" },
+        "actorName": { "type": "string" },
+        "actorRole": { "type": "string" },
+        "participantUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["projectId", "title", "actorUid", "actorName", "actorRole", "participantUids", "createdAt"]
+    },
+    "DesignDocument": {
+      "title": "DesignDocument",
+      "description": "View-only architectural design revision submitted by a designer",
+      "type": "object",
+      "properties": {
+        "projectId": { "type": "string" },
+        "title": { "type": "string" },
+        "versionLabel": { "type": "string" },
+        "notes": { "type": "string" },
+        "customerFeedback": { "type": "string" },
+        "designerUid": { "type": "string" },
+        "designerName": { "type": "string" },
+        "customerUid": { "type": "string" },
+        "status": { "type": "string", "enum": ["SUBMITTED", "REVISION_REQUESTED", "APPROVED"] },
+        "participantUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["projectId", "title", "versionLabel", "designerUid", "designerName", "customerUid", "status", "participantUids", "createdAt", "updatedAt"]
+    },
+    "ServiceRequest": {
+      "title": "ServiceRequest",
+      "description": "Customer request to a Designer, Construction Company, or Material Supplier",
+      "type": "object",
+      "properties": {
+        "customerUid": { "type": "string" },
+        "customerName": { "type": "string" },
+        "providerUid": { "type": "string" },
+        "providerName": { "type": "string" },
+        "providerType": { "type": "string", "enum": ["DESIGNER", "CONTRACTOR", "SUPPLIER"] },
+        "projectId": { "type": "string" },
+        "projectName": { "type": "string" },
+        "requirements": { "type": "string" },
+        "materialItemsSummary": { "type": "string" },
+        "status": { "type": "string", "enum": ["PENDING", "QUOTED", "ACCEPTED", "REJECTED", "CANCELLED"] },
+        "participantUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["customerUid", "customerName", "providerUid", "providerName", "providerType", "projectId", "projectName", "requirements", "status", "participantUids", "createdAt", "updatedAt"]
+    },
+    "Quotation": {
+      "title": "Quotation",
+      "description": "Service or material quotation issued by a provider to a customer",
+      "type": "object",
+      "properties": {
+        "requestId": { "type": "string" },
+        "projectId": { "type": "string" },
+        "projectName": { "type": "string" },
+        "customerUid": { "type": "string" },
+        "customerName": { "type": "string" },
+        "providerUid": { "type": "string" },
+        "providerName": { "type": "string" },
+        "providerType": { "type": "string", "enum": ["DESIGNER", "CONTRACTOR", "SUPPLIER"] },
+        "quotedPrice": { "type": "number" },
+        "description": { "type": "string" },
+        "validityDate": { "type": "string" },
+        "paymentTerms": { "type": "string" },
+        "installmentsEnabled": { "type": "boolean" },
+        "installmentCount": { "type": "integer" },
+        "installmentSchedule": { "type": "array" },
+        "paidAmount": { "type": "number" },
+        "paidInstallmentsCount": { "type": "integer" },
+        "paymentMode": { "type": "string", "enum": ["RAZORPAY", "MOCK"] },
+        "paymentStatus": { "type": "string", "enum": ["SUCCESS", "SIMULATED_SUCCESS", "PENDING", "FAILED", "EXPIRED", "CANCELLED"] },
+        "mockTransactionId": { "type": "string" },
+        "status": { "type": "string", "enum": ["PENDING", "ACCEPTED", "REJECTED", "PAID"] },
+        "participantUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["requestId", "projectId", "projectName", "customerUid", "customerName", "providerUid", "providerName", "providerType", "quotedPrice", "description", "validityDate", "status", "participantUids", "createdAt", "updatedAt"]
+    },
+    "PaymentRecord": {
+      "title": "PaymentRecord",
+      "description": "Verified payment record for a quotation, installment, or material order",
+      "type": "object",
+      "properties": {
+        "customerUid": { "type": "string" },
+        "customerName": { "type": "string" },
+        "providerUid": { "type": "string" },
+        "providerName": { "type": "string" },
+        "projectId": { "type": "string" },
+        "quotationId": { "type": "string" },
+        "description": { "type": "string" },
+        "amount": { "type": "number" },
+        "paymentMethod": { "type": "string" },
+        "orderId": { "type": "string" },
+        "transactionRef": { "type": "string" },
+        "razorpayOrderId": { "type": "string" },
+        "razorpayPaymentId": { "type": "string" },
+        "razorpaySignature": { "type": "string" },
+        "signatureVerified": { "type": "boolean" },
+        "verificationSource": { "type": "string" },
+        "paymentMode": { "type": "string", "enum": ["RAZORPAY", "MOCK"] },
+        "paymentStatus": { "type": "string", "enum": ["SUCCESS", "SIMULATED_SUCCESS", "PENDING", "FAILED", "EXPIRED", "CANCELLED"] },
+        "mockTransactionId": { "type": "string" },
+        "status": { "type": "string", "enum": ["SUCCESS", "PENDING", "FAILED", "EXPIRED", "CANCELLED"] },
+        "installmentPlanId": { "type": "string" },
+        "installmentIndex": { "type": "integer" },
+        "participantUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["customerUid", "customerName", "providerUid", "providerName", "projectId", "quotationId", "description", "amount", "paymentMethod", "orderId", "transactionRef", "status", "participantUids", "createdAt", "updatedAt"]
+    },
+    "InstallmentPlan": {
+      "title": "InstallmentPlan",
+      "description": "Contractor-only construction project installment plan (max 3 installments, sequential unlock)",
+      "type": "object",
+      "properties": {
+        "quotationId": { "type": "string" },
+        "projectId": { "type": "string" },
+        "projectName": { "type": "string" },
+        "customerUid": { "type": "string" },
+        "customerName": { "type": "string" },
+        "contractorUid": { "type": "string" },
+        "contractorName": { "type": "string" },
+        "providerType": { "type": "string", "enum": ["CONTRACTOR"] },
+        "totalAmount": { "type": "number" },
+        "paidAmount": { "type": "number" },
+        "installmentCount": { "type": "integer" },
+        "paidInstallmentsCount": { "type": "integer" },
+        "paymentMode": { "type": "string", "enum": ["RAZORPAY", "MOCK"] },
+        "paymentStatus": { "type": "string", "enum": ["SUCCESS", "SIMULATED_SUCCESS", "PENDING", "FAILED", "EXPIRED", "CANCELLED"] },
+        "mockTransactionId": { "type": "string" },
+        "installments": { "type": "array" },
+        "participantUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["quotationId", "projectId", "customerUid", "customerName", "contractorUid", "contractorName", "providerType", "totalAmount", "paidAmount", "installmentCount", "paidInstallmentsCount", "installments", "participantUids", "createdAt", "updatedAt"]
+    },
+    "PendingCheckoutSession": {
+      "title": "PendingCheckoutSession",
+      "description": "Durable pending Razorpay checkout session for automatic payment reconciliation",
+      "type": "object",
+      "properties": {
+        "checkoutType": { "type": "string", "enum": ["MATERIAL", "QUOTATION", "INSTALLMENT"] },
+        "orderId": { "type": "string" },
+        "orderNumber": { "type": "string" },
+        "customerUid": { "type": "string" },
+        "customerName": { "type": "string" },
+        "payeeUid": { "type": "string" },
+        "payeeName": { "type": "string" },
+        "projectId": { "type": "string" },
+        "projectName": { "type": "string" },
+        "quotationId": { "type": "string" },
+        "installmentPlanId": { "type": "string" },
+        "installmentIndex": { "type": "integer" },
+        "installmentTitle": { "type": "string" },
+        "deliveryAddress": { "type": "string" },
+        "notes": { "type": "string" },
+        "lines": { "type": "array" },
+        "subtotal": { "type": "number" },
+        "bulkDiscountAmount": { "type": "number" },
+        "deliveryCharge": { "type": "number" },
+        "gstAmount": { "type": "number" },
+        "totalAmount": { "type": "number" },
+        "razorpayOrderId": { "type": "string" },
+        "razorpayPaymentId": { "type": "string" },
+        "razorpaySignature": { "type": "string" },
+        "razorpayPaymentLinkId": { "type": "string" },
+        "razorpayQrId": { "type": "string" },
+        "razorpayQrImageUrl": { "type": "string" },
+        "paymentLinkUrl": { "type": "string" },
+        "qrPayload": { "type": "string" },
+        "liveApiBacked": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["PENDING", "PAID", "FAILED", "EXPIRED", "CANCELLED"] },
+        "failureReason": { "type": "string" },
+        "transactionRef": { "type": "string" },
+        "paymentMode": { "type": "string", "enum": ["RAZORPAY", "MOCK"] },
+        "paymentStatus": { "type": "string", "enum": ["SUCCESS", "SIMULATED_SUCCESS", "PENDING", "FAILED", "EXPIRED", "CANCELLED"] },
+        "mockTransactionId": { "type": "string" },
+        "participantUids": { "type": "array" },
+        "expiresAtEpochMs": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["checkoutType", "orderId", "orderNumber", "customerUid", "customerName", "payeeUid", "payeeName", "totalAmount", "liveApiBacked", "status", "participantUids", "createdAt", "updatedAt"]
+    },
+    "MaterialOrder": {
+      "title": "MaterialOrder",
+      "description": "Direct material purchase order with 5-stage tracking and verified payment reference",
+      "type": "object",
+      "properties": {
+        "orderNumber": { "type": "string" },
+        "customerUid": { "type": "string" },
+        "customerName": { "type": "string" },
+        "supplierUid": { "type": "string" },
+        "supplierName": { "type": "string" },
+        "projectId": { "type": "string" },
+        "projectName": { "type": "string" },
+        "deliveryAddress": { "type": "string" },
+        "notes": { "type": "string" },
+        "items": { "type": "array" },
+        "subtotal": { "type": "number" },
+        "bulkDiscountAmount": { "type": "number" },
+        "deliveryCharge": { "type": "number" },
+        "gstAmount": { "type": "number" },
+        "totalAmount": { "type": "number" },
+        "paymentId": { "type": "string" },
+        "transactionRef": { "type": "string" },
+        "razorpayOrderId": { "type": "string" },
+        "razorpayPaymentId": { "type": "string" },
+        "razorpaySignature": { "type": "string" },
+        "paymentMode": { "type": "string", "enum": ["RAZORPAY", "MOCK"] },
+        "mockTransactionId": { "type": "string" },
+        "paymentStatus": { "type": "string", "enum": ["SUCCESS", "SIMULATED_SUCCESS", "PENDING", "FAILED", "EXPIRED", "CANCELLED"] },
+        "orderStatus": { "type": "string", "enum": ["PAYMENT_CONFIRMED", "PROCESSING", "DISPATCHED", "OUT_FOR_DELIVERY", "DELIVERED"] },
+        "estimatedDeliveryDate": { "type": "string" },
+        "deliveryPartner": { "type": "string" },
+        "trackingId": { "type": "string" },
+        "dispatchRemarks": { "type": "string" },
+        "statusHistory": { "type": "array" },
+        "participantUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orderNumber", "customerUid", "customerName", "supplierUid", "supplierName", "deliveryAddress", "items", "subtotal", "gstAmount", "totalAmount", "paymentId", "transactionRef", "paymentStatus", "orderStatus", "statusHistory", "participantUids", "createdAt", "updatedAt"]
+    },
+    "DeliveryAddress": {
+      "title": "DeliveryAddress",
+      "description": "Structured customer or supplier delivery/dispatch address",
+      "type": "object",
+      "properties": {
+        "userUid": { "type": "string" },
+        "name": { "type": "string" },
+        "mobileNumber": { "type": "string" },
+        "houseBuilding": { "type": "string" },
+        "street": { "type": "string" },
+        "city": { "type": "string" },
+        "state": { "type": "string" },
+        "pinCode": { "type": "string" },
+        "country": { "type": "string" },
+        "isDefault": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userUid", "name", "mobileNumber", "houseBuilding", "street", "city", "state", "pinCode", "country", "isDefault", "createdAt", "updatedAt"]
+    },
+    "PortfolioProject": {
+      "title": "PortfolioProject",
+      "description": "Completed previous work showcase project for a Designer or Construction Company",
+      "type": "object",
+      "properties": {
+        "providerUid": { "type": "string" },
+        "providerType": { "type": "string", "enum": ["DESIGNER", "CONTRACTOR"] },
+        "projectName": { "type": "string" },
+        "location": { "type": "string" },
+        "description": { "type": "string" },
+        "completionDate": { "type": "string" },
+        "projectType": { "type": "string" },
+        "images": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["providerUid", "providerType", "projectName", "location", "description", "completionDate", "projectType", "createdAt", "updatedAt"]
+    },
+    "ProviderReview": {
+      "title": "ProviderReview",
+      "description": "Verified customer rating and review linked to a completed project",
+      "type": "object",
+      "properties": {
+        "providerUid": { "type": "string" },
+        "providerType": { "type": "string", "enum": ["DESIGNER", "CONTRACTOR"] },
+        "customerUid": { "type": "string" },
+        "customerName": { "type": "string" },
+        "projectId": { "type": "string" },
+        "projectName": { "type": "string" },
+        "rating": { "type": "integer" },
+        "comment": { "type": "string" },
+        "reviewDate": { "type": "string" },
+        "moderatedHidden": { "type": "boolean" },
+        "moderationReason": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["providerUid", "providerType", "customerUid", "customerName", "projectId", "projectName", "rating", "reviewDate", "moderatedHidden", "createdAt", "updatedAt"]
+    },
+    "ComplaintRecord": {
+      "title": "ComplaintRecord",
+      "description": "Customer complaint directed to a Material Supplier or Construction Company",
+      "type": "object",
+      "properties": {
+        "customerUid": { "type": "string" },
+        "customerName": { "type": "string" },
+        "targetUid": { "type": "string" },
+        "targetName": { "type": "string" },
+        "targetRole": { "type": "string", "enum": ["SUPPLIER", "CONTRACTOR"] },
+        "orderId": { "type": "string" },
+        "projectId": { "type": "string" },
+        "subject": { "type": "string" },
+        "description": { "type": "string" },
+        "status": { "type": "string", "enum": ["OPEN", "IN_PROGRESS", "RESOLVED", "CLOSED"] },
+        "providerResponse": { "type": "string" },
+        "adminNote": { "type": "string" },
+        "participantUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["customerUid", "customerName", "targetUid", "targetName", "targetRole", "subject", "description", "status", "participantUids", "createdAt", "updatedAt"]
+    },
+    "ConversationThread": {
+      "title": "ConversationThread",
+      "description": "Unified customer-to-professional messaging conversation",
+      "type": "object",
+      "properties": {
+        "customerUid": { "type": "string" },
+        "customerName": { "type": "string" },
+        "professionalUid": { "type": "string" },
+        "professionalName": { "type": "string" },
+        "professionalRole": { "type": "string", "enum": ["DESIGNER", "CONTRACTOR"] },
+        "relatedProjectId": { "type": "string" },
+        "relatedInquiryId": { "type": "string" },
+        "lastMessage": { "type": "string" },
+        "lastSenderUid": { "type": "string" },
+        "unreadByCustomer": { "type": "integer" },
+        "unreadByProfessional": { "type": "integer" },
+        "participantUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["customerUid", "customerName", "professionalUid", "professionalName", "professionalRole", "participantUids", "createdAt", "updatedAt"]
+    },
+    "ChatMessageRecord": {
+      "title": "ChatMessageRecord",
+      "description": "Individual message inside a customer-professional conversation",
+      "type": "object",
+      "properties": {
+        "conversationId": { "type": "string" },
+        "senderUid": { "type": "string" },
+        "senderName": { "type": "string" },
+        "senderRole": { "type": "string", "enum": ["CUSTOMER", "DESIGNER", "CONTRACTOR", "ADMIN"] },
+        "text": { "type": "string" },
+        "messageType": { "type": "string", "enum": ["TEXT", "INQUIRY"] },
+        "relatedProjectId": { "type": "string" },
+        "relatedInquiryId": { "type": "string" },
+        "readByCustomer": { "type": "boolean" },
+        "readByProfessional": { "type": "boolean" },
+        "participantUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["conversationId", "senderUid", "senderName", "senderRole", "text", "messageType", "readByCustomer", "readByProfessional", "participantUids", "createdAt"]
+    },
+    "SettlementRecord": {
+      "title": "SettlementRecord",
+      "description": "Admin-tracked supplier settlement record linked to a verified material order payment",
+      "type": "object",
+      "properties": {
+        "supplierUid": { "type": "string" },
+        "supplierName": { "type": "string" },
+        "orderId": { "type": "string" },
+        "paymentId": { "type": "string" },
+        "razorpayPaymentId": { "type": "string" },
+        "orderAmount": { "type": "number" },
+        "platformCommission": { "type": "number" },
+        "supplierPayableAmount": { "type": "number" },
+        "settlementStatus": { "type": "string", "enum": ["PENDING", "PROCESSING", "SETTLED", "FAILED"] },
+        "settlementDate": { "type": "string" },
+        "settlementReferenceId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["supplierUid", "supplierName", "orderId", "paymentId", "orderAmount", "platformCommission", "supplierPayableAmount", "settlementStatus", "createdAt", "updatedAt"]
+    },
+    "AppNotification": {
+      "title": "AppNotification",
+      "description": "Real-time notification delivered to a user",
+      "type": "object",
+      "properties": {
+        "recipientUid": { "type": "string" },
+        "title": { "type": "string" },
+        "body": { "type": "string" },
+        "category": { "type": "string", "enum": ["ACCESS", "PROJECT", "DESIGN", "QUOTATION", "PAYMENT", "ORDER", "SUPPORT", "MESSAGE", "COMPLAINT"] },
+        "targetId": { "type": "string" },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["recipientUid", "title", "body", "category", "read", "createdAt"]
+    },
+    "SupportTicket": {
+      "title": "SupportTicket",
+      "description": "Support complaint or assistance request",
+      "type": "object",
+      "properties": {
+        "userUid": { "type": "string" },
+        "userName": { "type": "string" },
+        "userRole": { "type": "string" },
+        "subject": { "type": "string" },
+        "category": { "type": "string" },
+        "message": { "type": "string" },
+        "status": { "type": "string", "enum": ["OPEN", "IN_PROGRESS", "RESOLVED"] },
+        "adminReply": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userUid", "userName", "userRole", "subject", "category", "message", "status", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserAccount" },
+      "description": "User accounts with role and admin access approval status"
+    },
+    "/providers/{providerId}": {
+      "schema": { "$ref": "#/entities/ProviderListing" },
+      "description": "Verified provider directory for Designers, Contractors, and Suppliers"
+    },
+    "/materials/{materialId}": {
+      "schema": { "$ref": "#/entities/MaterialItem" },
+      "description": "Building material listings"
+    },
+    "/projects/{projectId}": {
+      "schema": { "$ref": "#/entities/ConstructionProject" },
+      "description": "Construction projects"
+    },
+    "/projects/{projectId}/timeline/{eventId}": {
+      "schema": { "$ref": "#/entities/TimelineEvent" },
+      "description": "Chronological milestones for a project"
+    },
+    "/projects/{projectId}/designs/{designId}": {
+      "schema": { "$ref": "#/entities/DesignDocument" },
+      "description": "View-only architectural design documents for a project"
+    },
+    "/service_requests/{requestId}": {
+      "schema": { "$ref": "#/entities/ServiceRequest" },
+      "description": "Service and material enquiry requests"
+    },
+    "/quotations/{quotationId}": {
+      "schema": { "$ref": "#/entities/Quotation" },
+      "description": "Quotations sent by providers to customers"
+    },
+    "/payments/{paymentId}": {
+      "schema": { "$ref": "#/entities/PaymentRecord" },
+      "description": "Verified payment history"
+    },
+    "/material_orders/{orderId}": {
+      "schema": { "$ref": "#/entities/MaterialOrder" },
+      "description": "Direct customer material orders with 5-stage tracking"
+    },
+    "/delivery_addresses/{addressId}": {
+      "schema": { "$ref": "#/entities/DeliveryAddress" },
+      "description": "Structured customer and supplier addresses"
+    },
+    "/portfolio_projects/{projectId}": {
+      "schema": { "$ref": "#/entities/PortfolioProject" },
+      "description": "Designer and Contractor previous completed work items"
+    },
+    "/reviews/{reviewId}": {
+      "schema": { "$ref": "#/entities/ProviderReview" },
+      "description": "Verified customer ratings and reviews for Designers and Contractors"
+    },
+    "/complaints/{complaintId}": {
+      "schema": { "$ref": "#/entities/ComplaintRecord" },
+      "description": "Customer complaints against Material Suppliers and Construction Companies"
+    },
+    "/conversations/{conversationId}": {
+      "schema": { "$ref": "#/entities/ConversationThread" },
+      "description": "Unified customer-to-professional messaging threads"
+    },
+    "/conversations/{conversationId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessageRecord" },
+      "description": "Chat messages within a conversation thread"
+    },
+    "/settlements/{settlementId}": {
+      "schema": { "$ref": "#/entities/SettlementRecord" },
+      "description": "Admin-managed supplier settlement tracking records"
+    },
+    "/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/AppNotification" },
+      "description": "In-app notifications"
+    },
+    "/support_tickets/{ticketId}": {
+      "schema": { "$ref": "#/entities/SupportTicket" },
+      "description": "Support tickets"
+    },
+    "/business_documents/{docId}": {
+      "schema": { "$ref": "#/entities/BusinessDocument" },
+      "description": "Verification documents uploaded by business applicants"
+    },
+    "/gstin_registry/{gstin}": {
+      "schema": { "$ref": "#/entities/GstinRegistryEntry" },
+      "description": "Unique GSTIN reservation entries preventing duplicate GSTIN claims"
+    },
+    "/installment_plans/{planId}": {
+      "schema": { "$ref": "#/entities/InstallmentPlan" },
+      "description": "Construction project installment plans (strictly Contractor-only, max 3 installments)"
+    },
+    "/pending_checkouts/{checkoutId}": {
+      "schema": { "$ref": "#/entities/PendingCheckoutSession" },
+      "description": "Durable pending Razorpay checkout sessions for payment reconciliation"
+    }
+  }
+}

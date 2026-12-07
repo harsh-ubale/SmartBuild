@@ -1,0 +1,1065 @@
+# PROJECT: SMARTBUILD – CUSTOMER MOBILE APPLICATION
+
+Act as a Senior Flutter Developer, Android Application Architect, UI/UX Designer and Backend Integration Engineer.
+
+Your task is to design and develop a complete, modern, user-friendly and functional Android mobile application named **SmartBuild**.
+
+SmartBuild is a construction management platform that connects customers with verified construction companies, architects/designers and building material suppliers.
+
+The application must provide customers with a complete platform to plan, manage and monitor their home construction projects.
+
+This is a real functional prototype, not just a collection of UI screens. Implement working navigation, forms, authentication, API integration, project management, notifications, payments and all essential customer features.
+
+---
+
+# 1. IMPORTANT PROJECT ARCHITECTURE
+
+SmartBuild has three interfaces:
+
+1. Customer Mobile Application – Flutter.
+2. Admin Website – React.
+3. Business Website – React, with separate dashboards for construction companies, designers and material suppliers.
+
+**YOUR RESPONSIBILITY IS TO DEVELOP ONLY THE CUSTOMER MOBILE APPLICATION.**
+
+Do not develop the admin website or business website inside this Flutter project.
+
+However, the mobile application must be designed to integrate with the same centralized backend that serves both websites.
+
+### Technology Stack
+
+- Mobile application: Flutter and Dart.
+- Backend: Java Spring Boot.
+- Database: MySQL.
+- Authentication: Firebase Authentication.
+- Google login: Firebase Google Sign-In.
+- Phone verification: Firebase Phone Authentication (OTP).
+- Push notifications: Firebase Cloud Messaging (FCM).
+- Payment gateway: Razorpay.
+- File and image storage: Cloud Storage.
+- API communication: REST APIs using JSON.
+- Recommended state management: Riverpod.
+- Navigation: GoRouter.
+- HTTP client: Dio.
+
+IMPORTANT:
+Flutter applications use Dart. Do not attempt to write the Flutter application in Java.
+
+Java Spring Boot will handle the backend, database operations and business logic.
+
+The Flutter application must never connect directly to MySQL. All communication with MySQL must happen through authenticated Spring Boot REST APIs.
+
+---
+
+# 2. FIRST STEP – INSPECT THE EXISTING PROJECT
+
+Before writing code:
+
+1. Inspect the existing project directory.
+2. Identify the current Flutter structure and dependencies.
+3. Check whether any screens, authentication modules, API services or reusable widgets already exist.
+4. Inspect all provided assets, particularly the SmartBuild company logo.
+5. Understand the existing implementation before modifying anything.
+6. Preserve existing working features.
+7. Do not unnecessarily delete, overwrite or recreate existing files.
+8. If the project is empty, create a clean and scalable Flutter application structure.
+
+Do not assume that files or classes exist without checking.
+
+Create a short implementation plan and then proceed with actual development. Do not stop after producing a plan or UI mockup.
+
+---
+
+# 3. BRANDING AND UI/UX DESIGN
+
+The company name is **SmartBuild**.
+
+The provided SmartBuild logo must be the primary branding reference.
+
+The complete mobile application must follow the logo's visual identity.
+
+### Primary Theme
+
+Use orange as the primary brand color.
+
+Suggested initial palette (adjust it according to the actual logo):
+
+- Primary Orange: #F28C28
+- Secondary Orange: #FF9F43
+- Light Background: #F7F8FA
+- White Cards: #FFFFFF
+- Primary Text: #202124
+- Secondary Text: #6B7280
+
+### Dark Theme
+
+The application must have a complete dark theme.
+
+Suggested initial palette:
+
+- Background: #121212
+- Surface: #1E1E1E
+- Card Background: #252525
+- Primary Orange: #F28C28
+- Primary Text: #FFFFFF
+- Secondary Text: #B0B0B0
+
+### Theme Requirements
+
+- Provide light mode, dark mode and system-default options.
+- Add a theme switch in Settings.
+- Maintain consistent branding across all screens.
+- Use smooth but subtle animations.
+- Use modern typography.
+- Provide rounded cards and clean layouts.
+- Use intuitive icons and navigation.
+- Ensure proper responsiveness across Android screen sizes.
+- Avoid excessive gradients, unnecessary animations and cluttered layouts.
+- Use proper loading, error, empty and success states.
+
+The application should look like a premium construction technology platform.
+
+Do not create generic template-looking screens.
+
+The logo must appear on the splash screen, onboarding screen and appropriate branding locations.
+
+---
+
+# 4. APPLICATION STRUCTURE AND NAVIGATION
+
+Create the following primary navigation structure:
+
+Bottom navigation bar:
+
+1. Home
+2. My Projects
+3. Explore
+4. Notifications
+5. Profile
+
+All sections must be fully navigable.
+
+The application should have a clean navigation hierarchy and preserve the appropriate state when users switch between sections.
+
+---
+
+# 5. SPLASH SCREEN AND ONBOARDING
+
+Create a professional splash screen containing:
+
+- SmartBuild logo.
+- SmartBuild company name.
+- Attractive construction-related visual elements.
+- Brand orange background or carefully designed composition.
+- Smooth loading animation.
+
+Create onboarding screens explaining:
+
+1. Plan your dream home.
+2. Connect with verified construction professionals.
+3. Find architects and material suppliers.
+4. Track your construction progress.
+5. Manage services and payments in one place.
+
+Provide Skip and Get Started buttons.
+
+Onboarding should appear only when appropriate for a first-time user.
+
+---
+
+# 6. AUTHENTICATION SYSTEM
+
+Build a complete customer authentication system.
+
+Important: This is exclusively the customer application. Do not provide a role-selection page or allow customers to switch to admin, designer, supplier or construction company accounts.
+
+### Login
+
+Provide:
+
+- Email and password login.
+- Google Sign-In.
+- Forgot password.
+- Phone OTP verification where applicable.
+- Remember login session.
+- Logout.
+
+### Registration
+
+Registration fields:
+
+- Full name.
+- Email address.
+- Mobile number.
+- Password.
+- Confirm password.
+- Terms and conditions acceptance.
+
+Registration must include appropriate input validation.
+
+### Firebase Authentication Integration
+
+Use Firebase Authentication for:
+
+- Email/password authentication.
+- Google authentication.
+- Phone number verification using OTP.
+
+After Firebase authentication:
+
+1. Retrieve the Firebase ID token.
+2. Send it securely to the Java Spring Boot backend.
+3. Backend validates the token.
+4. Backend identifies or creates the SmartBuild customer account.
+5. Backend checks the customer's account status.
+6. Return the appropriate user profile and application authorization information.
+7. Navigate to the customer dashboard.
+
+The backend must independently enforce role-based access control.
+
+Never store plain-text passwords or expose private authentication keys.
+
+### Forgot Password
+
+Implement a complete password recovery flow using Firebase-supported authentication methods.
+
+Display clear errors for invalid credentials, expired OTPs, network failures and other authentication problems.
+
+---
+
+# 7. CUSTOMER HOME DASHBOARD
+
+Create an attractive home dashboard.
+
+The home screen should contain:
+
+### Header
+
+- SmartBuild logo or wordmark.
+- Welcome message using the customer's name.
+- Customer profile image.
+- Notification icon.
+
+### Main dashboard sections
+
+- Create New Project.
+- My Active Projects.
+- Explore Designers.
+- Explore Construction Companies.
+- Explore Material Suppliers.
+- Recent Project Activity.
+- Recommended Services.
+- Pending Requests.
+- Recent Notifications.
+
+### Quick Actions
+
+Provide clearly visible buttons for:
+
+- Start a Project.
+- Find a Designer.
+- Find a Contractor.
+- Find Materials.
+- View Payments.
+
+The home dashboard should display dynamic information fetched from backend APIs.
+
+Do not permanently hardcode project counts, user names, transactions or statistics.
+
+---
+
+# 8. PROJECT MANAGEMENT MODULE
+
+This is one of the most important modules.
+
+Customers must be able to create, view and manage multiple construction projects.
+
+### Create Project
+
+Provide a form with:
+
+- Project name.
+- Project location.
+- Plot area.
+- Area unit (sq. ft., sq. m.).
+- Property type.
+- Number of floors.
+- Approximate construction budget.
+- Preferred construction style.
+- Expected starting date.
+- Additional requirements.
+- Optional reference images.
+
+Property types can include:
+
+- Independent house.
+- Villa.
+- Apartment.
+- Duplex.
+- Commercial property.
+
+### Project Dashboard
+
+Each project must have its own detailed dashboard.
+
+Display:
+
+- Project information.
+- Project ID.
+- Project location.
+- Estimated budget.
+- Selected designer.
+- Selected construction company.
+- Project status.
+- Project progress.
+- Upcoming milestones.
+- Recent activity.
+- Associated material requirements.
+- Payment information.
+
+### Project Status
+
+Support statuses such as:
+
+- Draft.
+- Planning.
+- Designer Selection.
+- Design in Progress.
+- Design Approved.
+- Contractor Selection.
+- Quotation Pending.
+- Construction Started.
+- In Progress.
+- Completed.
+- On Hold.
+- Cancelled.
+
+### Project Timeline
+
+Display a chronological project activity timeline.
+
+Example:
+
+- Project created.
+- Designer selected.
+- Design submitted.
+- Design approved.
+- Construction company selected.
+- Construction started.
+- Foundation completed.
+- Structure completed.
+- Finishing started.
+- Project completed.
+
+The backend should determine actual project progress and milestone status.
+
+Do not generate fake progress percentages.
+
+---
+
+# 9. DESIGNER DISCOVERY AND MANAGEMENT
+
+Create a complete designer discovery module.
+
+### Designer Listing
+
+Display verified designers fetched from the backend.
+
+Each designer card should include:
+
+- Profile photo.
+- Designer or company name.
+- Location.
+- Specialization.
+- Experience.
+- Portfolio preview.
+- Rating and reviews.
+- Available services.
+- Starting price, when available.
+
+### Search and Filters
+
+Allow customers to filter designers by:
+
+- Location.
+- Budget.
+- Rating.
+- Experience.
+- Design specialization.
+
+### Designer Profile
+
+Provide:
+
+- Professional introduction.
+- Portfolio.
+- Previous projects.
+- Services offered.
+- Pricing information.
+- Ratings and reviews.
+- Contact or enquiry option.
+
+### Design Request
+
+Customers should be able to:
+
+- Select a project.
+- Submit design requirements.
+- Describe their requirements.
+- Submit reference images.
+- Send a service request.
+- Track request status.
+
+### Design Document Management
+
+Customers should be able to:
+
+- View submitted house designs.
+- View design previews.
+- View previous design versions.
+- Review updated designs.
+- Approve or request revisions.
+- View finalized designs.
+
+IMPORTANT:
+
+Design files should be view-only within the application. Do not provide ordinary download or share-file options.
+
+Use secure backend-authorized file access and authenticated or time-limited file URLs.
+
+Implement Android screen-capture protection using FLAG_SECURE on sensitive design-viewing screens where appropriate.
+
+Do not claim absolute protection against photography or every possible form of copying.
+
+---
+
+# 10. CONSTRUCTION COMPANY DISCOVERY
+
+Create a dedicated construction company discovery module.
+
+### Company Listing
+
+Display verified construction companies.
+
+Each card should contain:
+
+- Company logo.
+- Company name.
+- Location.
+- Services.
+- Years of experience.
+- Customer ratings.
+- Portfolio.
+- Approximate pricing, when available.
+
+### Company Profile
+
+Display:
+
+- Company introduction.
+- Verified status.
+- Services.
+- Construction experience.
+- Completed projects.
+- Project images.
+- Ratings and reviews.
+- Service locations.
+
+### Customer Actions
+
+Customers should be able to:
+
+- Browse companies.
+- Search by location.
+- Filter by budget.
+- View company details.
+- Request quotations.
+- Submit project requirements.
+- Select a company for a project.
+- Track project progress.
+
+A company must only become selectable through valid backend workflows.
+
+---
+
+# 11. MATERIAL SUPPLIER MODULE
+
+Create a dedicated module for material suppliers.
+
+### Material Categories
+
+Examples:
+
+- Cement.
+- Steel.
+- Bricks.
+- Sand.
+- Aggregates.
+- Tiles.
+- Electrical materials.
+- Plumbing materials.
+- Paint.
+- Doors and windows.
+- Other construction materials.
+
+### Product Listing
+
+Display:
+
+- Product image.
+- Product name.
+- Supplier name.
+- Price.
+- Unit.
+- Availability.
+- Specifications.
+
+### Search and Filters
+
+Allow customers to search and filter based on:
+
+- Material category.
+- Price.
+- Supplier location.
+- Availability.
+- Product name.
+
+### Supplier Details
+
+Display supplier profile, address, contact information, available materials and ratings.
+
+### Customer Actions
+
+- Add materials to a requirement list.
+- Request quotations.
+- Select a project.
+- Submit material enquiries.
+- View quotation responses.
+- Track material orders where supported by the backend.
+
+Do not create fake checkout or inventory functionality.
+
+Use real backend APIs for actual data and actions.
+
+---
+
+# 12. QUOTATION AND SERVICE REQUEST MANAGEMENT
+
+Create a unified section for customer requests.
+
+Customers must be able to see:
+
+- Designer requests.
+- Construction company requests.
+- Material enquiries.
+- Received quotations.
+- Pending quotations.
+- Accepted quotations.
+- Rejected quotations.
+
+Every quotation should display:
+
+- Service provider.
+- Project name.
+- Quotation ID.
+- Quoted price.
+- Description.
+- Validity date.
+- Status.
+- Payment requirements.
+
+Customers should be able to accept or reject quotations through backend APIs.
+
+Whenever a quotation is received, send a notification to the customer.
+
+---
+
+# 13. PAYMENT INTEGRATION – RAZORPAY
+
+Integrate Razorpay into the mobile application.
+
+Support payments for:
+
+- Designer services.
+- Construction services.
+- Material orders.
+- Other platform services.
+
+### Payment Flow
+
+1. Customer selects a service or quotation.
+2. Flutter sends the payment request to Spring Boot.
+3. Spring Boot creates a Razorpay order.
+4. Backend returns the order ID and payment information.
+5. Flutter launches Razorpay Checkout.
+6. Customer completes the payment.
+7. Payment result is returned to the application.
+8. Flutter sends the payment details to the backend.
+9. Backend verifies the Razorpay signature.
+10. Backend verifies the actual transaction status using Razorpay and trusted server-side events.
+11. The payment is updated in MySQL.
+12. Customer sees the verified payment status.
+
+IMPORTANT:
+
+- Never store Razorpay secret keys in the Flutter application.
+- Never trust the frontend alone to confirm successful payment.
+- Do not mark a payment successful merely because the Checkout screen returned success.
+- Implement server-side verification and webhook handling in the backend.
+- Provide clear success, failed and pending payment screens.
+
+### Payment History
+
+Provide:
+
+- Transaction ID.
+- Payment date.
+- Service description.
+- Amount.
+- Payment method where available.
+- Transaction status.
+- Invoice or receipt access.
+
+For initial testing, configure Razorpay Test Mode.
+
+---
+
+# 14. NOTIFICATION SYSTEM
+
+Integrate Firebase Cloud Messaging.
+
+Notifications should work even when the application is in the background, subject to Android notification permissions and Firebase configuration.
+
+### Notification Events
+
+Examples:
+
+- Project request submitted.
+- Designer request accepted.
+- New quotation received.
+- Design uploaded.
+- Design revision submitted.
+- Design approved.
+- Construction started.
+- Construction milestone completed.
+- Material order updated.
+- Payment successful.
+- Payment failed.
+- Important project updates.
+
+### Notification Features
+
+- Notification list.
+- Unread count.
+- Mark as read.
+- Mark all as read.
+- Notification detail.
+- Appropriate navigation when a notification is tapped.
+- Push notification registration and token updates.
+
+Store notification history in MySQL through the backend.
+
+Firebase Cloud Messaging should be used for push delivery.
+
+---
+
+# 15. CUSTOMER PROFILE AND SETTINGS
+
+Create a complete customer profile section.
+
+### Profile
+
+- Profile image.
+- Full name.
+- Email.
+- Mobile number.
+- Address.
+- Edit profile.
+- Change password or password recovery.
+- Account details.
+
+### Settings
+
+- Light theme.
+- Dark theme.
+- System default theme.
+- Notification preferences.
+- Privacy policy.
+- Terms and conditions.
+- Help and support.
+- About SmartBuild.
+- Logout.
+- Delete account request.
+
+### Support System
+
+Customers should be able to:
+
+- Submit complaints.
+- Report an issue.
+- Ask for assistance.
+- View previous support requests.
+- Track support request status.
+
+---
+
+# 16. BACKEND INTEGRATION – JAVA SPRING BOOT
+
+All major application features must connect to a centralized Java Spring Boot backend.
+
+The backend uses MySQL.
+
+Create a clean API integration layer.
+
+### API Configuration
+
+Create a centralized configuration for:
+
+- Base API URL.
+- Connection timeout.
+- Receive timeout.
+- Authentication token handling.
+- Error handling.
+- Request logging during development.
+- API response parsing.
+
+Never hardcode production server URLs throughout the application.
+
+Support configurable development, staging and production environments.
+
+### Suggested API Modules
+
+Use APIs similar to the following, adapting endpoint names and response structures to the actual backend:
+
+Authentication:
+- POST /api/auth/firebase
+- GET /api/auth/me
+- POST /api/auth/logout
+
+Customers:
+- GET /api/customers/profile
+- PUT /api/customers/profile
+
+Projects:
+- POST /api/projects
+- GET /api/projects
+- GET /api/projects/{id}
+- PUT /api/projects/{id}
+- GET /api/projects/{id}/timeline
+
+Designers:
+- GET /api/designers
+- GET /api/designers/{id}
+- POST /api/design-requests
+
+Construction Companies:
+- GET /api/construction-companies
+- GET /api/construction-companies/{id}
+- POST /api/construction-requests
+
+Material Suppliers:
+- GET /api/suppliers
+- GET /api/suppliers/{id}
+- GET /api/materials
+- POST /api/material-enquiries
+
+Quotations:
+- GET /api/quotations
+- GET /api/quotations/{id}
+- POST /api/quotations/{id}/accept
+- POST /api/quotations/{id}/reject
+
+Payments:
+- POST /api/payments/create-order
+- POST /api/payments/verify
+- GET /api/payments/history
+
+Notifications:
+- GET /api/notifications
+- PUT /api/notifications/{id}/read
+- PUT /api/notifications/read-all
+- POST /api/notifications/device-token
+
+Support:
+- POST /api/support/tickets
+- GET /api/support/tickets
+
+These endpoints represent the expected integration contract, not permission to assume that they already exist.
+
+First inspect the actual Java backend API documentation or source code if available.
+
+If the backend is not ready:
+
+1. Build the Flutter API layer using clean interfaces.
+2. Document the expected API request and response formats.
+3. Implement a development-only mock repository so UI workflows can be tested.
+4. Clearly separate mock data from production API data.
+5. Make it easy to switch to the real Spring Boot API.
+6. Never present mock responses as genuine production transactions or records.
+
+All data-changing operations must be handled by the backend.
+
+---
+
+# 17. DATABASE AND DATA MANAGEMENT
+
+The MySQL database is managed by Java Spring Boot.
+
+The mobile application must consume the backend's data rather than managing database connections.
+
+Use backend-controlled data for:
+
+- Customer accounts.
+- Customer profiles.
+- Projects.
+- Designers.
+- Construction companies.
+- Material suppliers.
+- Service requests.
+- Quotations.
+- Design documents.
+- Project milestones.
+- Payments.
+- Notifications.
+- Support tickets.
+
+Ensure that users only see records belonging to their account or projects for which they have appropriate access.
+
+---
+
+# 18. SECURITY REQUIREMENTS
+
+Implement security throughout the application.
+
+- Secure Firebase ID token handling.
+- Backend authorization checks.
+- Secure access-token storage.
+- No hardcoded API secrets.
+- No Razorpay secret keys in frontend code.
+- Validate user inputs.
+- Validate uploaded files.
+- Handle expired sessions.
+- Prevent unauthorized project access.
+- Prevent customers from accessing other customers' private data.
+- Use secure HTTPS connections in production.
+- Protect sensitive design screens.
+- Do not expose internal error details to customers.
+
+Never treat hiding a button in Flutter as a security control. Enforce permissions at the backend.
+
+---
+
+# 19. FILE AND DOCUMENT MANAGEMENT
+
+Customers may upload:
+
+- Project reference images.
+- Project requirement documents.
+- Other relevant project attachments.
+
+Support viewing relevant documents and images uploaded by designers or other authorized service providers.
+
+Use cloud storage with backend-authorized access.
+
+Do not store large files directly as Base64 strings in MySQL.
+
+Show upload progress, error handling and file validation.
+
+---
+
+# 20. RECOMMENDED FLUTTER PROJECT STRUCTURE
+
+Use a modular, feature-based structure.
+
+A suggested structure:
+
+lib/
+  main.dart
+
+  app/
+    app.dart
+    router/
+    theme/
+    config/
+
+  core/
+    constants/
+    network/
+    errors/
+    storage/
+    services/
+    utils/
+    widgets/
+
+  features/
+    authentication/
+    onboarding/
+    home/
+    projects/
+    designers/
+    construction_companies/
+    material_suppliers/
+    quotations/
+    payments/
+    notifications/
+    profile/
+    support/
+
+Each major feature should have appropriate:
+
+- Data models.
+- Repositories.
+- API services.
+- Providers.
+- Screens.
+- Reusable widgets.
+
+Keep UI, business logic, API operations and data models separate.
+
+Avoid writing the complete application inside a single Dart file.
+
+---
+
+# 21. USER EXPERIENCE AND ERROR HANDLING
+
+The application must handle:
+
+- No internet connection.
+- Server unavailable.
+- Loading API requests.
+- Empty project lists.
+- No available designers.
+- No available suppliers.
+- Invalid login details.
+- Expired authentication.
+- Failed document uploads.
+- Failed payments.
+- Pending transactions.
+- Missing images.
+- Permission errors.
+
+Provide understandable messages and recovery actions.
+
+Use skeleton loaders or appropriate progress indicators when loading data.
+
+Avoid blank screens, unnecessary crashes and unhandled exceptions.
+
+---
+
+# 22. TESTING REQUIREMENTS
+
+After implementation, test the application thoroughly.
+
+### Authentication Testing
+
+- Register a customer.
+- Login with email/password.
+- Login with Google.
+- Verify phone OTP.
+- Test forgot password.
+- Logout and log back in.
+
+### Project Testing
+
+- Create a project.
+- View project details.
+- Update project information.
+- View project timeline.
+- Verify that the correct user can access the project.
+
+### Service Discovery Testing
+
+- Browse designers.
+- Browse construction companies.
+- Browse materials.
+- Apply filters.
+- Submit requests.
+- View quotations.
+
+### Payment Testing
+
+- Create Razorpay test order.
+- Test successful payment.
+- Test failed payment.
+- Check backend verification.
+- Verify payment history.
+
+### Notification Testing
+
+- Register an FCM device token.
+- Receive a notification.
+- Open a notification.
+- Check unread count.
+- Mark notification as read.
+
+### UI Testing
+
+- Test light mode.
+- Test dark mode.
+- Check screen responsiveness.
+- Verify navigation.
+- Test form validation.
+
+Run Flutter analyze and relevant tests. Resolve build errors, dependency errors and critical runtime issues.
+
+---
+
+# 23. IMPLEMENTATION RULES
+
+Follow these rules throughout development:
+
+1. Build a complete, usable application rather than only designing screens.
+2. Use reusable widgets and modular architecture.
+3. Keep the customer experience simple.
+4. Follow SmartBuild branding consistently.
+5. Use the provided company logo.
+6. Keep light and dark themes fully functional.
+7. Never use fake functionality for critical operations.
+8. Do not create unnecessary duplicate screens.
+9. Do not connect Flutter directly to MySQL.
+10. Do not expose secrets in frontend code.
+11. Do not develop admin or business dashboards in this project.
+12. Do not modify unrelated backend or website projects.
+13. Maintain clear API integration documentation.
+14. Keep dependencies compatible with the existing Flutter and Android setup.
+15. Do not leave important buttons non-functional.
+16. Do not claim features are integrated or working unless they have actually been implemented and tested.
+
+If a required external integration cannot be completed because credentials, Firebase configuration, backend APIs or Razorpay keys are unavailable, implement its integration layer, provide clear setup instructions and identify exactly what is still required.
+
+---
+
+# 24. FINAL DELIVERABLES
+
+At the end of development, provide:
+
+1. Complete Flutter customer mobile application source code.
+2. Proper project folder structure.
+3. Working customer authentication screens.
+4. Home dashboard and all customer modules.
+5. Light and dark themes.
+6. Firebase integration.
+7. REST API integration with Java Spring Boot.
+8. Razorpay integration.
+9. Firebase notifications.
+10. Document and image handling.
+11. Error and loading handling.
+12. API integration documentation.
+13. Firebase setup instructions.
+14. Razorpay configuration instructions.
+15. Android build instructions.
+16. List of features completed.
+17. List of integrations requiring credentials or backend configuration.
+18. List of remaining issues, if any.
+
+The final application must be runnable in Android Studio using Flutter.
+
+Build a polished, modern and functional SmartBuild customer application.
+
+**FINAL GOAL:**
+
+A customer should be able to register, log in, create a house construction project, discover verified designers and construction companies, explore material suppliers, submit requests, receive quotations, view house designs, make payments and track construction progress — all from one user-friendly SmartBuild mobile application.
+
+Prioritize functionality, stability, security, clean architecture and user experience over unnecessary visual complexity.
+
+Start by inspecting the existing project, then implement the application systematically and verify each major module before proceeding to the next.

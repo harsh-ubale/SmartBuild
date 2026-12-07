@@ -1,0 +1,14 @@
+{
+  "name": "smartbuild-razorpay-verifier",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Self-hosted Razorpay Test Mode & Demo Mock Payment verifier backend for SmartBuild",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test server.test.js"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}

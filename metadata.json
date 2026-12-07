@@ -1,0 +1,6 @@
+{
+  "name": "SmartBuild",
+  "description": "Construction management platform with isolated Customer, Designer, Construction Company, Material Supplier, and Admin dashboards with admin-controlled access approval.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
